@@ -481,6 +481,13 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 		}()
 	})
 
+	mux.HandleFunc("/api/tg/domains", func(w http.ResponseWriter, r *http.Request) {
+		if !requireGet(w, r) {
+			return
+		}
+		writeJSON(w, app.TGProxyDomains())
+	})
+
 	mux.HandleFunc("/api/tg/ping", func(w http.ResponseWriter, r *http.Request) {
 		if !requireGet(w, r) {
 			return

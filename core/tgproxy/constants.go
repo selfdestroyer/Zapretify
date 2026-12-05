@@ -34,8 +34,8 @@ const (
 	acceptBackoffMin          = 5 * time.Millisecond
 	acceptBackoffMax          = 1 * time.Second
 	defaultMaxConns           = 256
-	defaultCFProxyDomain      = "pclead.co.uk"
-	cfProxyFailCooldown       = 1 * time.Minute
+
+	cfProxyFailCooldown = 1 * time.Minute
 )
 
 var (
@@ -63,10 +63,6 @@ var (
 	}
 
 	dcOverrides = map[int]int{203: 2}
-
-	cfProxyDefaultDomainPool = []string{
-		defaultCFProxyDomain,
-	}
 
 	cfProxyKnownDCs = []int{1, 2, 3, 4, 5, 203}
 )

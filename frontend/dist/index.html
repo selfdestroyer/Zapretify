@@ -1565,36 +1565,53 @@ function syncControls() {
   $('#dlg-reset').style.visibility = same(D.vals, DEFAULTS[D.k]()) ? 'hidden' : 'visible';
 }
 function clearErr() { const f = $('#dlg-f'); if (f.classList.contains('has-err')) { f.classList.remove('has-err'); setText($('#save-lbl'), 'Сохранить'); } }
-// Блок «Если Telegram не подключается» в настройках прокси: провайдер может блокировать путь через
-// Cloudflare (kws*.pclead.co.uk) и прямые адреса Telegram — тогда помогает Zapret с IPSet «loaded».
+// Cloudflare route names are supplied by the local app at runtime.
+let TGDOMAINS = [];
 function tgFixHTML() {
   const ip = appConfig.zapret.ipset_mode || 'none', z = S.z === 'on';
   return '<div class="row-t"><b>' + (TGCF ? 'Ошибка: провайдер блокирует Telegram-прокси' : 'Если Telegram не подключается') + '</b>' +
     '<span>' + (TGCF ? 'Путь через Cloudflare и прямые адреса Telegram сейчас недоступны.' : 'Некоторые провайдеры блокируют путь прокси через Cloudflare и прямые адреса Telegram.') + '</span></div>' +
     '<p>Решение — пусть Zapret обходит блокировку и для прокси:</p><ol>' +
     '<li><b>IPSet «loaded»</b> — Zapret начнёт обрабатывать подсети Cloudflare из базы Flowseal' + (ip === 'none' ? '' : ' (сейчас IPSet: ' + esc(ip) + ')') + '.</li>' +
-    '<li>Или добавьте домен <b>pclead.co.uk</b> в «Мои сайты» — Zapret будет обходить только его.</li></ol>' +
+    '<li>Или добавьте все настроенные домены подключения в «Мои сайты».</li></ol>' +
+    (TGDOMAINS.length ? '<details data-tgroutes><summary>Домены подключения (' + TGDOMAINS.length + ')</summary><ul>' + TGDOMAINS.map(domain => '<li>' + esc(domain) + '</li>').join('') + '</ul></details>' : '') +
     (z ? '' : '<p><b>Zapret сейчас выключен</b> — включите его, иначе ни один способ не сработает.</p>') +
     '<div class="acts">' + (ip === 'none' ? '<button class="btn btn-primary btn-sm" data-tgfix><i class="spin"></i><span>Включить IPSet «loaded»</span></button>' : '') +
-    '<button class="btn btn-ghost btn-sm" data-tgdomain><i class="spin"></i><span>Добавить pclead.co.uk в «Мои сайты»</span></button>' +
+    (TGDOMAINS.length ? '<button class="btn btn-ghost btn-sm" data-tgdomain><i class="spin"></i><span>Добавить все адреса в «Мои сайты»</span></button>' : '') +
     '<button class="link" data-tghelp>Подробнее</button></div>';
 }
-function refreshTGFix() { const b = $('#tg-fix'); if (!b) return; b.innerHTML = tgFixHTML(); b.classList.toggle('bad', TGCF); }
+function refreshTGFix() {
+  const b = $('#tg-fix'); if (!b) return;
+  const open = $('[data-tgroutes]', b)?.open;
+  b.innerHTML = tgFixHTML();
+  if (open && $('[data-tgroutes]', b)) $('[data-tgroutes]', b).open = true;
+  b.classList.toggle('bad', TGCF);
+}
 async function enableIPSetLoaded() {
   const old = CFG.z(), msg = await SAVE.z(Object.assign({}, old, { ipset: 'loaded' }), old);
   toast(S.z === 'on' ? msg : 'IPSet «loaded» включён — теперь включите Zapret', 'ok');
 }
-// Добавляет домен Telegram-прокси в «Мои сайты» и перезапускает Zapret, чтобы список применился.
-const TG_CF_DOMAIN = 'pclead.co.uk', USER_LIST = 'list-general-user.txt';
-async function addTGDomain() {
+const USER_LIST = 'list-general-user.txt';
+async function loadTGDomains() {
+  try {
+    const domains = await api('/api/tg/domains');
+    TGDOMAINS = [...new Set(domains.map(domain => domain.trim().toLowerCase()))];
+    refreshTGFix();
+  } catch (_) {}
+}
+async function addTGDomains() {
   const d = await api('/api/lists?file=' + USER_LIST), cur = d.content || '';
-  if (cur.split(/\r?\n/).some(l => l.trim().toLowerCase() === TG_CF_DOMAIN)) { toast(TG_CF_DOMAIN + ' уже есть в «Моих сайтах»', 'info'); return; }
-  const r = await post('/api/lists?file=' + USER_LIST, { content: cur.replace(/\s*$/, '\n') + TG_CF_DOMAIN + '\n' });
+  const existing = new Set(cur.split(/\r?\n/).map(line => line.trim().toLowerCase()));
+  const missing = TGDOMAINS.filter(domain => !existing.has(domain));
+  if (!missing.length) { toast('Все адреса уже есть в «Моих сайтах»', 'info'); return; }
+  const sep = cur.includes('\r\n') ? '\r\n' : '\n';
+  const content = cur + (cur && !cur.endsWith('\n') ? sep : '') + missing.join(sep) + sep;
+  const r = await post('/api/lists?file=' + USER_LIST, { content });
   if (LS[USER_LIST]) { LS[USER_LIST].saved = LS[USER_LIST].draft = r.content != null ? r.content : LS[USER_LIST].draft; }
   if (S.z === 'on') {
     await restarting('z', async () => { await post('/api/zapret/stop'); await post('/api/zapret/start?strategy=' + encodeURIComponent(appConfig.zapret.strategy)); });
-    toast(TG_CF_DOMAIN + ' добавлен в «Мои сайты» · Zapret перезапущен', 'ok');
-  } else toast(TG_CF_DOMAIN + ' добавлен в «Мои сайты» — теперь включите Zapret', 'ok');
+    toast('Адреса добавлены в «Мои сайты» · Zapret перезапущен', 'ok');
+  } else toast('Адреса добавлены в «Мои сайты» — теперь включите Zapret', 'ok');
 }
 function openTGFix() {
   if (!D || D.k !== 't') openDlg('t');
@@ -1626,7 +1643,7 @@ body.addEventListener('click', e => {
   if (e.target.closest('[data-dcping]')) pingDCs();
   if (e.target.closest('[data-tghelp]')) openHelp('tgcf');
   const td = e.target.closest('[data-tgdomain]');
-  if (td && !td.classList.contains('is-pending')) { td.classList.add('is-pending'); addTGDomain().catch(err => toast(err.message, 'err')).finally(() => td.classList.remove('is-pending')); }
+  if (td && !td.classList.contains('is-pending')) { td.classList.add('is-pending'); addTGDomains().catch(err => toast(err.message, 'err')).finally(() => td.classList.remove('is-pending')); }
   const fx = e.target.closest('[data-tgfix]');
   if (fx && !fx.classList.contains('is-pending')) { fx.classList.add('is-pending'); enableIPSetLoaded().catch(err => toast(err.message, 'err')).finally(() => refreshTGFix()); }
   if (e.target.closest('[data-check]') && !D.saving) { const id = D.vals.strategy; closeDlg(false); setTimeout(() => checkOne(id), 250); }
@@ -1984,10 +2001,10 @@ const HELP = {
   tgcf: () => {
     const z = S.z === 'on', ip = appConfig.zapret.ipset_mode || 'none';
     return { tone: 'warn', title: 'Провайдер блокирует Telegram-прокси', sub: 'Путь через Cloudflare и прямые адреса Telegram недоступны',
-      body: '<h4>Что происходит</h4><p>Telegram-прокси подключается к серверам Telegram через Cloudflare (<b>kws*.pclead.co.uk</b>), а если не выходит — напрямую. Сейчас провайдер обрывает оба пути, поэтому Telegram не подключается.</p>' +
+      body: '<h4>Что происходит</h4><p>Telegram-прокси подключается к серверам Telegram через Cloudflare (<b>kws*.домен Cloudflare</b>), а если не выходит — напрямую. Сейчас провайдер обрывает оба пути, поэтому Telegram не подключается.</p>' +
         '<h4>Как исправить</h4><p>Пусть Zapret обходит блокировку и для прокси. Для этого нужен один из способов:</p>' +
         '<ol><li><b>IPSet «loaded»</b> — Zapret начнёт обрабатывать подсети Cloudflare из базы Flowseal. Кнопка ниже включит его' + (z ? ' и перезапустит Zapret' : '') + '. Если какой-то сайт на Cloudflare после этого начнёт открываться хуже, верните «Выключен (none)» в настройках Zapret.</li>' +
-        '<li>Или добавьте домен <b>pclead.co.uk</b> в «Списки доменов» → «Мои сайты» — Zapret будет обходить только его.</li></ol>' +
+        '<li>Или добавьте домен <b>домен Cloudflare</b> в «Списки доменов» → «Мои сайты» — Zapret будет обходить только его.</li></ol>' +
         (z ? '' : '<p><b>Zapret сейчас выключен</b> — включите его, иначе ни один способ не сработает.</p>') +
         '<div class="kv"><div>Сейчас: IPSet ' + esc(ip) + ' · Zapret ' + (z ? 'включён' : 'выключен') + '</div></div>',
       act: ip !== 'none' ? null : ['Включить IPSet «loaded»', async () => { await enableIPSetLoaded(); closeHelp(); refreshTGFix(); }] };
@@ -2210,7 +2227,7 @@ async function resumeBenchmark() {
 (async function init() {
   goScreen('main'); render(); syncParams(); setPhase();
   try { appConfig = await api('/api/config'); } catch (e) { toast('Не удалось загрузить настройки: ' + e.message, 'err'); }
-  await Promise.all([loadStrategies(), loadLast(), loadTargets()]);
+  await Promise.all([loadStrategies(), loadLast(), loadTargets(), loadTGDomains()]);
   await pollStatus();
   setInterval(pollStatus, 1500);
   renderLast(); syncMode(); setPhase();
