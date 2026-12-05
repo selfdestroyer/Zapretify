@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -222,6 +223,10 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		err := app.StartZapret(stratID)
+		if errors.Is(err, errZapretStrategyRequired) {
+			badRequest(w, err.Error())
+			return
+		}
 		if err != nil {
 			serverError(w, err.Error())
 			return

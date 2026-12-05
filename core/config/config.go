@@ -8,13 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 
 	"zapretify/core/logger"
 )
 
-const Version = "2.0.6"
+const Version = "2.0.7"
 const DefaultGithubRepo = "selfdestroyer/Zapretify"
 
 var (
@@ -226,6 +227,15 @@ func (c *Config) Validate() error {
 }
 
 func DefaultConfig() *Config {
+	return defaultConfigForPlatform(runtime.GOOS)
+}
+
+func defaultConfigForPlatform(platform string) *Config {
+	engineMode, strategy := "combined", "general"
+	if platform == "windows" {
+		engineMode, strategy = "zapret2", ""
+	}
+
 	secretBytes := make([]byte, 16)
 	_, _ = rand.Read(secretBytes)
 
@@ -241,10 +251,10 @@ func DefaultConfig() *Config {
 			AutoUpdateAssets: true,
 		},
 		Zapret: ZapretConfig{
-			EngineMode:       "combined",
+			EngineMode:       engineMode,
 			YouTubeWSMode:    "ws-disorder",
 			Enabled:          false,
-			Strategy:         "general",
+			Strategy:         strategy,
 			GameFilterMode:   "disabled",
 			GameFilterTCP:    "1024-65535",
 			GameFilterUDP:    "1024-65535",
@@ -352,8 +362,11 @@ func (c *Config) normalizeUnlocked() bool {
 		c.Zapret.GameFilterUDP = "1024-65535"
 		changed = true
 	}
-	if c.Zapret.Strategy == "" {
-		c.Zapret.Strategy = "general"
+	if c.Zapret.EngineMode == "" {
+		c.Zapret.EngineMode = "combined"
+		if c.Zapret.Strategy == "" {
+			c.Zapret.Strategy = "general"
+		}
 		changed = true
 	}
 
@@ -430,6 +443,8 @@ func (c *Config) Load() error {
 		return err
 	}
 
+	// A saved config without engine selection predates the Windows Zapret 2 default.
+	c.Zapret.EngineMode, c.Zapret.Strategy = "", ""
 	if err := json.Unmarshal(data, c); err != nil {
 		// json.Unmarshal may have filled the struct partially: start from clean defaults.
 		bad := c.configPath + ".bad"

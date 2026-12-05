@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"testing"
 
 	"zapretify/core/config"
@@ -43,5 +44,21 @@ func TestAppUsesEngineInterface(t *testing.T) {
 	}
 	if eng.stops != 1 || eng.IsRunning() {
 		t.Fatalf("engine not stopped: stops=%d running=%v", eng.stops, eng.IsRunning())
+	}
+}
+
+func TestZapretRequiresAnExplicitStrategy(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Zapret.Strategy = ""
+	engine := &fakeEngine{}
+	app := &App{cfg: cfg, runner: engine}
+	if err := app.StartZapret(""); !errors.Is(err, errZapretStrategyRequired) {
+		t.Fatalf("want strategy-required error, got %v", err)
+	}
+	if err := app.InstallZapretService(""); !errors.Is(err, errZapretStrategyRequired) {
+		t.Fatalf("service must also require a strategy, got %v", err)
+	}
+	if engine.IsRunning() || engine.stops != 0 {
+		t.Fatal("first-run prompt must leave the engine idle")
 	}
 }

@@ -337,3 +337,49 @@ func TestLoadCorruptedConfigIsBackedUp(t *testing.T) {
 		t.Fatalf("recovered config must be valid: %v", err)
 	}
 }
+
+func TestWindowsZapretDefaults(t *testing.T) {
+	cfg := defaultConfigForPlatform("windows")
+	if cfg.Zapret.EngineMode != "zapret2" || cfg.Zapret.Strategy != "" || cfg.Zapret.YouTubeWSMode != "ws-disorder" {
+		t.Fatal("Windows must default to Zapret 2 and standard YouTube WS with no selected strategy")
+	}
+	cfg.configPath = t.TempDir() + "/config.json"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Zapret.Strategy != "" {
+		t.Fatal("loading a saved first-run config selected a strategy")
+	}
+	if got := defaultConfigForPlatform("darwin").Zapret.Strategy; got != "general" {
+		t.Fatalf("macOS selected an incompatible strategy %q", got)
+	}
+}
+
+func TestWindowsZapretDefaultsPreserveSavedChoices(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, mode string
+	}{
+		{"before engine selection", `{"zapret":{"strategy":"general (ALT9)"}}`, "combined"},
+		{"saved Zapret 1", `{"zapret":{"engine_mode":"zapret1","strategy":"general (ALT9)","youtube_ws_mode":"disabled"}}`, "zapret1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := defaultConfigForPlatform("windows")
+			cfg.configPath = t.TempDir() + "/config.json"
+			if err := os.WriteFile(cfg.configPath, []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := cfg.Load(); err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Zapret.EngineMode != tc.mode || cfg.Zapret.Strategy != "general (ALT9)" {
+				t.Fatalf("existing strategy or engine was replaced: %q, %q", cfg.Zapret.EngineMode, cfg.Zapret.Strategy)
+			}
+			if tc.mode == "zapret1" && cfg.Zapret.YouTubeWSMode != "disabled" {
+				t.Fatal("saved YouTube WS mode was replaced")
+			}
+		})
+	}
+}

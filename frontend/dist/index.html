@@ -1058,9 +1058,19 @@ async function pollStatus() {
 
 const NAMES = { z: 'Zapret', t: 'Telegram-прокси' };
 const ENDPOINT = { z: on => on ? '/api/zapret/start' : '/api/zapret/stop', t: on => on ? '/api/tg/start' : '/api/tg/stop' };
+function offerStrategySearch() {
+  if (SR.phase !== 'running') SR.mode = 'all';
+  openSearch();
+  toast('Подберите стратегию для вашей сети или выберите её вручную в настройках');
+}
+window.addEventListener('zapret-strategy-required', offerStrategySearch);
 // Переключает службу; возвращает true при успехе. Ошибку показывает тостом.
 async function apply(k, target) {
   if (S[k] === 'pending' || S[k] === 'search' || S[k] === target) return false;
+  if (k === 'z' && target === 'on' && appConfig && !appConfig.zapret.strategy) {
+    offerStrategySearch();
+    return false;
+  }
   S[k] = 'pending'; T[k] = target; render();
   try { await post(ENDPOINT[k](target === 'on')); return true; }
   catch (e) { toast(NAMES[k] + ': ' + e.message, 'err'); return false; }
@@ -1087,6 +1097,7 @@ function vpnToast(what) { toast(what + '. Включён VPN — работат�
 async function master() {
   if (needSvc() && S.z !== 'search') { installSvc(); return; }
   const turnOff = S.z === 'on' || S.t === 'on', target = turnOff ? 'off' : 'on';
+  if (!turnOff && appConfig && !appConfig.zapret.strategy) { offerStrategySearch(); return; }
   const res = await Promise.all(['z', 't'].filter(k => S[k] !== target).map(k => apply(k, target)));
   if (res.length && res.every(Boolean)) {
     if (!turnOff && S.z === 'on' && VPNS.length) vpnToast('Все службы запущены');
@@ -1438,7 +1449,7 @@ const CFG = {
   a: () => ({ autostart_app: !!appConfig.app.autostart_app, start_minimized: !!appConfig.app.start_minimized, auto_update_assets: !!appConfig.app.auto_update_assets }),
 };
 const DEFAULTS = {
-  z: () => ({ engine: 'combined', ws: 'ws-disorder', strategy: 'general', service: false, game: 'disabled', tcp: '1024-65535', udp: '1024-65535', ipset: 'none' }),
+  z: () => ({ engine: PLATFORM === 'windows' ? 'zapret2' : 'combined', ws: 'ws-disorder', strategy: PLATFORM === 'windows' ? '' : 'general', service: false, game: 'disabled', tcp: '1024-65535', udp: '1024-65535', ipset: 'none' }),
   t: () => ({ transport: 'auto', port: '1443', secret: D.vals.secret, autostart: false }),
   a: () => ({ autostart_app: false, start_minimized: false, auto_update_assets: true }),
 };
@@ -1540,9 +1551,10 @@ function syncControls() {
       setAttr(button, 'aria-pressed', active);
     });
     const choices = strategiesForEngine(D.vals.engine);
-    if (!choices.some(s => s.id === D.vals.strategy)) D.vals.strategy = choices[0]?.id || '';
+    if (!choices.some(s => s.id === D.vals.strategy)) D.vals.strategy = MAC() ? choices[0]?.id || '' : '';
     const select = $('[data-k="strategy"]', b);
-    const options = choices.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('');
+    const options = (MAC() ? '' : '<option value="">Не выбрана</option>') +
+      choices.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('');
     if (select._options !== options) { select.innerHTML = options; select._options = options; }
     $('[data-check]', b).disabled = D.vals.engine !== D.saved.engine || !D.vals.strategy;
     const best = $('[data-best]', b);
@@ -1672,6 +1684,12 @@ const SAVE = {
     }
     await saveConfig(c => { Object.assign(c.zapret, { strategy: v.strategy, engine_mode: v.engine, youtube_ws_mode: v.ws, game_filter_mode: v.game, game_filter_tcp: v.tcp, game_filter_udp: v.udp, ipset_mode: v.ipset, autostart_service: v.service, service_mode: v.service }); });
     if (old.engine !== v.engine) await loadStrategies();
+    if (!v.strategy && !MAC()) {
+      if (svcInstalled()) await post('/api/zapret/remove-service');
+      else if (S.z === 'on') await post('/api/zapret/stop');
+      await pollStatus();
+      return 'Сохранено. Перед запуском выберите или подберите стратегию';
+    }
     if (old.service !== v.service) {
       if (v.service) {
         try { await post('/api/zapret/install-service?strategy=' + encodeURIComponent(v.strategy)); }
