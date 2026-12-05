@@ -1652,7 +1652,7 @@ const SCHEMA = {
   a: { title: 'Приложение', tone: 'indigo', icon: 'i-gear', advLabel: 'Что включать главным переключателем',
     fields: [{ k: 'autostart_app', type: 'switch', label: 'Открывать Zapretify при входе в Windows', hint: 'Через планировщик задач, без запроса UAC',
         mac: { label: 'Открывать Zapretify при входе в систему', hint: 'Через объекты входа macOS (LaunchAgent)' } },
-      { k: 'start_minimized', type: 'switch', label: 'Запускать свёрнутым в трей', hint: 'Окно не появляется при автозапуске; открыть его можно из трея',
+      { k: 'start_minimized', type: 'switch', label: 'Запускать свёрнутым в трей', hint: 'Приложение запускает выбранные компоненты без окна. Открыть окно можно из трея',
         mac: { label: 'Запускать без окна', hint: 'При автозапуске остаётся только значок в строке меню; окно открывается из него' } },
       { k: 'auto_update_assets', type: 'switch', label: 'Обновлять базы Flowseal при запуске', hint: 'Стратегии, списки и IP-лист; ваши списки не меняются' },
       { k: 'launch_zapret', adv: 1, win: 1, type: 'switch', label: 'Zapret' },
