@@ -74,8 +74,39 @@ button,input,select{font-family:inherit;color:inherit}
 .mac .windows-only{display:none!important}
 html:not(.mac) .app{min-width:0;min-height:0}
 html:not(.mac) #scr-main .body{gap:9px;padding-bottom:13px}
-html:not(.mac) #scr-main .hero{padding-block:7px;min-height:56px}
-html:not(.mac) #scr-main .hero-ico{width:37px;height:37px}
+html:not(.mac) #scr-main .hero{flex:1;min-height:0;justify-content:center;flex-direction:column;gap:8px;
+  padding:0;background:none;border:0;border-radius:0;overflow:visible}
+html:not(.mac) #scr-main .hero::before{inset:-14px 0 -12px;background:radial-gradient(235px 118px at 50% 46%,rgba(var(--tone-rgb),.14),transparent 75%)}
+html:not(.mac) #scr-main .hero-ico{display:none}
+html:not(.mac) #scr-main .hero-txt{order:1;flex:none;text-align:center;max-width:100%;position:relative}
+html:not(.mac) #scr-main .hero-txt p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:54ch}
+html:not(.mac) #btn-master{align-self:center;display:grid;place-items:center;min-width:0;
+  width:clamp(72px,29vh,104px);height:clamp(72px,29vh,104px);padding:0;border-radius:50%;
+  isolation:isolate;color:#c1c4d6;background:radial-gradient(circle at 50% 23%,#292b41,#191b29 72%);
+  border:1px solid #3c3e55;box-shadow:0 10px 24px #08091088,inset 0 1px 0 #ffffff17;
+  transition:color .35s,border-color .35s,box-shadow .45s,filter .2s,transform .15s}
+html:not(.mac) #btn-master:hover{filter:brightness(1.16)}
+html:not(.mac) #btn-master:active{transform:scale(.94)}
+html:not(.mac) #btn-master .power-icon{width:43%;height:43%;stroke-width:1.75}
+html:not(.mac) #btn-master :is(.spin,#master-lbl){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.mac #btn-master .power-icon{display:none}
+html:not(.mac) .hero[data-state=on] #btn-master{color:#a7f2c4;border-color:#509c71;
+  background:radial-gradient(circle at 48% 25%,#2b503d,#182d2b 74%);
+  box-shadow:0 0 0 5px #54b27912,0 0 28px #54b27942,inset 0 1px 0 #a7f2c42b}
+html:not(.mac) .hero[data-state=partial] #btn-master{color:var(--amber);border-color:#765934;
+  background:radial-gradient(circle at 48% 25%,#3e3228,#242124 74%);box-shadow:0 0 24px #e2a84f29}
+html:not(.mac) .hero[data-state=error] #btn-master{color:var(--red);border-color:var(--red-line)}
+html:not(.mac) .hero[data-state=pending] #btn-master{color:#b4afff;border-color:#6861b2;
+  box-shadow:0 0 24px #625bf636,inset 0 1px 0 #ffffff22}
+html:not(.mac) #btn-master::before{content:"";position:absolute;inset:-5px;border:2px solid transparent;
+  border-top-color:#a29dff;border-right-color:#a29dff45;border-radius:50%;opacity:0;pointer-events:none}
+html:not(.mac) .hero[data-state=pending] #btn-master::before{opacity:1;animation:rot .95s linear infinite}
+html:not(.mac) #btn-master[data-power-change]::after{content:"";position:absolute;inset:0;border-radius:50%;
+  border:1px solid #a7f2c4;opacity:0;pointer-events:none}
+html:not(.mac) #btn-master[data-power-change=on]::after{animation:power-expand .62s var(--ease)}
+html:not(.mac) #btn-master[data-power-change=off]::after{animation:power-contract .44s var(--ease)}
+@keyframes power-expand{from{transform:scale(1);opacity:.8}to{transform:scale(1.38);opacity:0}}
+@keyframes power-contract{from{transform:scale(1.25);opacity:.56}to{transform:scale(.94);opacity:0}}
 html:not(.mac) #scr-main .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
 html:not(.mac) #scr-main .rowc{min-height:56px;padding:6px 9px;gap:8px}
 html:not(.mac) #scr-main .chip{width:30px;height:30px;border-radius:8px}
@@ -89,11 +120,24 @@ html:not(.mac) #scr-main :is(#card-z,#card-t) .sub{display:grid;grid-template-co
 html:not(.mac) #scr-main :is(#card-z,#card-t) .sub :is(em,.cferr){grid-column:2;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10.5px;line-height:12px}
 html:not(.mac) #scr-main :is(#card-z,#card-t) .sub :is(em,.cferr)::before{display:none}
 
-html:not(.mac) #scr-main .bottom-actions{margin-top:3px;display:flex;gap:8px}
-.bottom-actions .more{flex:1}
-html:not(.mac) #scr-main .more{height:40px}
-.bottom-actions .win-strategies{flex:0 0 auto}
-.mac .bottom-actions{margin-top:auto;display:flex}
+html:not(.mac) #scr-main .bottom-panel{display:flex;flex-direction:column;gap:8px;flex:none;margin-top:auto}
+.mac #scr-main .bottom-panel{display:contents}
+.mac #more{margin-top:auto}
+html:not(.mac) #more{display:none}
+.main-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;position:relative;
+  border:1px solid #7778a94d;border-radius:22px;background:#1a1b29d9;
+  background:linear-gradient(152deg,#67688d38,#2d304a69 36%,#1b1d30b0 83%);
+  box-shadow:inset 0 1px 0 #ffffff1f,inset 0 -1px 0 #ffffff08,0 7px 22px #090a116b;
+  backdrop-filter:blur(16px) saturate(155%)}
+.main-nav button{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;
+  min-width:0;min-height:37px;padding:4px 8px;border:1px solid transparent;border-radius:16px;
+  background:transparent;color:var(--text-2);font-size:11.5px;font-weight:650;cursor:pointer;white-space:nowrap;
+  transition:background .22s,border-color .22s,color .22s,transform .17s}
+.main-nav button:hover,.main-nav button:focus-visible{color:var(--text);border-color:#8e88fc52;background:#625bf629}
+.main-nav button:active{transform:scale(.96)}
+.main-nav .ico{width:15px;height:15px;color:var(--indigo-text)}
+.main-nav .nbadge{position:absolute;top:3px;right:4px;min-width:7px;height:7px;padding:0}
+@media (max-width:660px){.main-nav button{flex-direction:column;gap:3px;min-height:42px;padding-inline:1px;font-size:10px}}
 .mac .zapret-win-caption,html:not(.mac) .zapret-mac-caption{display:none}
 .hero[data-state=error]{--tone:var(--red);--tone-rgb:222,96,110;--tone-soft:var(--red-soft);--tone-line:var(--red-line)}
 
@@ -627,6 +671,7 @@ select.inp option{background:var(--card)}
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2.5v9M6.7 5.2a8.6 8.6 0 1 0 10.6 0"/></symbol>
   <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
@@ -657,10 +702,11 @@ select.inp option{background:var(--card)}
     <main class="body">
       <section class="hero" id="hero" data-state="off" style="--i:0">
         <div class="hero-ico"><svg viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path class="tick" d="m9 12 2 2 4-4"/></svg></div>
-        <div class="hero-txt"><h2 id="hero-title"></h2><p id="hero-desc"></p></div>
-        <button class="btn btn-primary" id="btn-master"><i class="spin"></i><span id="master-lbl">Включить всё</span></button>
+        <div class="hero-txt"><h2 id="hero-title" aria-live="polite"></h2><p id="hero-desc"></p></div>
+        <button class="btn btn-primary" id="btn-master"><i class="spin" aria-hidden="true"></i><svg class="ico power-icon" aria-hidden="true"><use href="#i-power"/></svg><span id="master-lbl">Включить всё</span></button>
       </section>
 
+      <div class="bottom-panel" style="--i:1">
       <div class="list" style="--i:1">
         <article class="rowc" id="card-z" data-tone="indigo" data-state="off">
           <div class="chip"><svg class="ico"><use href="#i-shield"/></svg></div>
@@ -686,11 +732,16 @@ select.inp option{background:var(--card)}
 
       </div>
 
-      <div class="bottom-actions" style="--i:2">
-      <button class="more win-strategies windows-only" id="main-strategies"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Стратегии</button>
-      <button class="more" id="more">
+      <nav class="main-nav windows-only" aria-label="Разделы Zapretify">
+        <button id="nav-strategies"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Стратегии</button>
+        <button id="nav-lists"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>Списки</button>
+        <button id="nav-diagnostics"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Диагностика<span id="nav-d-badge" class="nbadge" hidden></span></button>
+        <button id="nav-updates"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Обновления<span id="nav-u-badge" class="nbadge" hidden></span></button>
+        <button id="nav-settings"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg>Настройки</button>
+      </nav>
+      <button class="more" id="more" style="--i:2">
         <svg class="ico" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path class="k1" d="M14 2v4"/><path class="k2" d="M8 10v4"/><path class="k3" d="M16 18v4"/></svg>
-        <span class="grow"><span class="zapret-win-caption">Дополнительные действия</span><span class="zapret-mac-caption">Стратегии и дополнительные действия</span></span>
+        <span class="grow">Стратегии и дополнительные действия</span>
         <span class="nbadge" id="more-badge" hidden></span>
         <svg class="ico g-chev"><use href="#i-chev"/></svg>
       </button>
@@ -1023,6 +1074,7 @@ const nm = id => { const s = stratById(id); return s ? s.name : (id || ''); };
 /* состояние служб: S — показываемое, T — целевое во время переключения */
 const S = { z: 'off', t: 'off' }, T = { z: 'off', t: 'off' };
 let activeStrategy = '', protectionBusy = false, protectionError = '';
+let settledPowerOn = null;
 const selectedServices = () => ['z', 't'].filter(k => appConfig?.app[k === 'z' ? 'launch_zapret' : 'launch_telegram'] !== false);
 const wsNames = { 'ws-disorder': 'Стандартный', 'ws-disorder2': 'Альтернативный', 'ws-fake': 'Комбинированный' };
 const gameNames = { tcp: 'TCP', udp: 'UDP', all: 'TCP + UDP' };
@@ -1058,12 +1110,21 @@ function render() {
   const mb = $('#btn-master'), anyOn = S.z === 'on' || S.t === 'on';
   mb.classList.toggle('btn-danger', anyOn && !pend && !searching); mb.classList.toggle('btn-primary', !anyOn || pend || searching);
   mb.classList.toggle('is-pending', pend && !searching); mb.disabled = searching || protectionBusy;
+  if (!MAC()) {
+    if (pend || searching) {
+      mb.removeAttribute('data-power-change');
+    } else {
+      if (settledPowerOn !== null && settledPowerOn !== anyOn) mb.dataset.powerChange = anyOn ? 'on' : 'off';
+      settledPowerOn = anyOn;
+    }
+  }
   setAttr(mb, 'aria-pressed', anyOn);
   setText($('#master-lbl'), searching ? (BENCH.mode === 'one' ? 'Проверка…' : 'Подбор…') : pend ? 'Применяю…' : anyOn ? (MAC() ? 'Остановить всё' : 'Выключить') : (MAC() ? 'Включить всё' : 'Включить'));
   if (needSvc() && !searching) {
     setText($('#master-lbl'), svcBusy ? 'Установка…' : SVC.outdated ? 'Обновить службу' : SVC.installed ? 'Переустановить' : 'Установить службу');
     mb.classList.remove('btn-danger'); mb.classList.add('btn-primary'); mb.classList.toggle('is-pending', svcBusy);
   }
+  if (!MAC()) setAttr(mb, 'title', $('#master-lbl').textContent);
   for (const k of ['z', 't']) {
     const st = S[k], card = $('#card-' + k), sw = $('#sw-' + k), sub = $('.sub', card), em = $('em', sub);
     setAttr(card, 'data-state', st === 'pending' ? 'on' : st);
@@ -2288,6 +2349,8 @@ async function resumeAssetSync() {
 function attention() {
   const dg = dgProblems(), up = UP.avail ? 1 : 0, n = (dg ? 1 : 0) + up, b = $('#more-badge');
   b.hidden = !n; if (n) setText(b, n);
+  $('#nav-d-badge').hidden = !dg;
+  $('#nav-u-badge').hidden = !up;
   const d = $('#act-d-sub'), u = $('#act-u-sub');
   setText(d, dg ? dg + ' ' + plural(dg, 'замечание', 'замечания', 'замечаний') + ' · нужна проверка' : pf('Права, WinDivert, конфликты, аварийные действия', 'Служба, VPN, DNS, аварийные действия')); d.className = dg ? 'warnt' : '';
   setText(u, up ? 'Доступна v' + vnum(UP.latest) : 'Приложение, списки и стратегии'); u.className = up ? 'indt' : '';
@@ -2307,7 +2370,11 @@ $('#t-copy').onclick = async e => {
   u.setAttribute('href', '#i-copy'); b.classList.remove('ok');
 };
 $('#btn-master').onclick = master;
-$('#main-strategies').onclick = openSearch;
+$('#nav-strategies').onclick = openSearch;
+$('#nav-lists').onclick = () => goScreen('lists');
+$('#nav-diagnostics').onclick = () => goScreen('diag');
+$('#nav-updates').onclick = () => goScreen('updates');
+$('#nav-settings').onclick = () => openDlg('a');
 window.addEventListener('zapret-protection-error', e => { protectionError = e.detail; toast(e.detail, 'err'); pollStatus(); });
 
 // У кнопок-иконок подсказка при наведении совпадает с подписью для экранного диктора.
