@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -26,6 +27,8 @@ type GithubRelease struct {
 	HTMLURL     string         `json:"html_url"`
 	PublishedAt string         `json:"published_at"`
 	Assets      []ReleaseAsset `json:"assets"`
+	Draft       bool           `json:"draft"`
+	Prerelease  bool           `json:"prerelease"`
 }
 
 type UpdateCheckResult struct {
@@ -90,26 +93,16 @@ func pickAsset(assets []ReleaseAsset, goos string) *ReleaseAsset {
 func CheckAppUpdate(_ string) (*UpdateCheckResult, error) {
 	repo := config.DefaultGithubRepo
 
-	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "Zapretify-Updater/"+CurrentVersion)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
 
-	client := &http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
+	endpoint := fmt.Sprintf("https://api.github.com/repos/%s/releases", repo)
+	client := &http.Client{}
+	if runtime.GOOS == "darwin" {
+		return checkMacUpdate(ctx, client, endpoint, repo, CurrentVersion, runtime.GOARCH)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("github api returned status: %d", resp.StatusCode)
-	}
-
 	var rel GithubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	if _, err := fetchGitHubReleaseJSON(ctx, client, endpoint+"/latest", &rel); err != nil {
 		return nil, err
 	}
 
@@ -137,4 +130,25 @@ func CheckAppUpdate(_ string) (*UpdateCheckResult, error) {
 		AssetSize:      assetSize,
 		Release:        &rel,
 	}, nil
+}
+
+func fetchGitHubReleaseJSON(ctx context.Context, client *http.Client, url string, data any) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("User-Agent", "Zapretify-Updater/"+CurrentVersion)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("github api returned status: %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(data); err != nil {
+		return false, err
+	}
+	return strings.Contains(strings.Join(resp.Header.Values("Link"), ","), `rel="next"`), nil
 }
