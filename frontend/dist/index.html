@@ -478,7 +478,8 @@ html:not(.mac) #more{display:none}
 .ust .row1 .ico{width:16px;height:16px;margin-top:2px;flex:none}
 .ust b{color:var(--text);font-weight:600}.ust .sm{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
 .ust .c-ok{color:var(--green)}.ust .c-warn{color:var(--amber)}.ust .c-bad{color:var(--red)}.ust .c-ind{color:var(--indigo-text)}
-.ust.in>*{animation:swapIn .32s var(--ease)}
+.ust .up-engine{margin-top:10px}
+.ust.in>*,.ust .in>*{animation:swapIn .32s var(--ease)}
 .upc .btns{display:flex;gap:8px;flex-wrap:wrap}
 .ubk{font-size:11.5px;color:var(--muted);line-height:1.4}
 .ubk b{color:var(--text-2);font-weight:600}
@@ -910,7 +911,7 @@ select.inp option{background:var(--card)}
       </section>
       <section class="upc">
         <div class="upc-h"><div class="chip" style="--c:var(--teal);--c-soft:var(--teal-soft);--c-line:var(--teal-line)"><svg class="ico"><use href="#i-list"/></svg></div><div><h3>Списки и стратегии</h3><p>Базы Flowseal · ваши списки не меняются</p></div></div>
-        <div class="ust" id="up-as-st"></div>
+        <div class="ust"><div id="up-as-st"></div><div class="up-engine" id="up-engine" hidden aria-live="polite"></div></div>
         <p class="ubk" id="up-bk" hidden></p>
         <div class="btns"><button class="btn btn-primary" id="up-sync"><i class="spin"></i><svg class="ico"><use href="#i-refresh"/></svg><span>Обновить базы</span></button><button class="btn btn-ghost" id="up-rollback" hidden><i class="spin"></i><svg class="ico"><use href="#i-left"/></svg><span>Откатить</span></button></div>
       </section>
@@ -2234,7 +2235,7 @@ async function emergency(k, btn) {
 $$('[data-em]').forEach(b => b.onclick = () => confirm2(b, () => emergency(b.dataset.em, b)));
 
 /* ================= обновления ================= */
-const UP = { avail: false, latest: '', url: '', dl: '', checked: false, at: '', busy: false, err: '', as: { state: 'idle', msg: '', failed: [], changes: [], changed: false, auto: false, at: '' }, timer: null, bk: null };
+const UP = { avail: false, latest: '', url: '', dl: '', checked: false, at: '', busy: false, err: '', as: { state: 'idle', msg: '', changes: [], changed: false, auto: false, at: '' }, timer: null, bk: null, engine: null };
 const hm = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const vnum = v => String(v || '').replace(/^v/, '');
 function renderUpApp() {
@@ -2256,13 +2257,21 @@ function renderUpAs() {
   const asNote = (A.auto ? '<span class="sm" style="display:block">Проверено автоматически при запуске в ' + A.at + '</span>' : '') +
     (A.changed && S.z === 'on' ? '<span class="sm" style="display:block">Новые стратегии и списки применятся после перезапуска Zapret</span>' : '');
   if (A.state === 'rolled') h = '<div class="row1"><span class="c-ok">' + ico('i-check') + '</span><div><b>Предыдущие базы возвращены</b>' + asLines(A.changes) + '</div></div>';
-  else if (A.state === 'running') h = '<div class="row1"><i class="spin" style="display:block;border-color:var(--raised-2);border-top-color:var(--indigo-text)"></i><div><b>' + (A.auto ? 'Проверяю базы Flowseal при запуске…' : 'Скачиваю списки и стратегии…') + '</b><span class="sm">Обычно это занимает до минуты</span></div></div><div class="pbar ind"><i></i></div>';
+  else if (A.state === 'running') h = '<div class="row1"><i class="spin" style="display:block;border-color:var(--raised-2);border-top-color:var(--indigo-text)"></i><div><b>' + (A.auto ? 'Проверяю базы Flowseal при запуске…' : 'Проверяю базы Flowseal…') + '</b><span class="sm">Обычно это занимает до минуты</span></div></div><div class="pbar ind"><i></i></div>';
   else if (A.state === 'done') h = '<div class="row1"><span class="c-ok">' + ico('i-check') + '</span><div><b>' + (A.changed ? 'Базы обновлены' : 'Файлы актуальны') + '</b>' + asLines(A.changes.length ? A.changes : [A.msg]) + asNote + '</div></div>';
-  else if (A.state === 'partial') h = '<div class="row1"><span class="c-warn">' + ico('i-alert') + '</span><div><b>Обновлено частично</b>' + asLines(A.changes) + '<span class="sm">Не удалось скачать: ' + esc(A.failed.join(', ')) + '.' + (A.changes.length ? '' : ' В остальных файлах изменений нет.') + '</span>' + asNote + '</div></div>';
   else if (A.state === 'error') h = '<div class="row1"><span class="c-bad">' + ico('i-alert') + '</span><div><b>Ошибка обновления</b><span class="sm">' + esc(A.msg) + '</span></div></div>';
   else h = '<div class="row1"><span style="color:var(--muted)">' + ico('i-info') + '</span><div>Скачает свежие списки доменов, IP-лист, стратегии и файлы фейков из upstream Flowseal. «Мои сайты» и другие ваши списки не изменятся.</div></div>';
   if (el._h !== h) { el._h = h; el.innerHTML = h; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); }
   $('#up-sync').classList.toggle('is-pending', A.state === 'running'); setText($('#up-sync span'), A.state === 'running' ? 'Обновляю…' : 'Обновить базы');
+  const engine = UP.engine, section = $('#up-engine');
+  section.hidden = PLATFORM !== 'windows';
+  if (!section.hidden) {
+    const icon = engine ? (engine.state === 'verified' || engine.state === 'repaired' ? 'i-check' : 'i-alert') : 'i-info';
+    const color = icon === 'i-check' ? 'c-ok' : icon === 'i-alert' ? 'c-warn' : '';
+    const title = 'Комплект Zapret 2' + (engine ? ' · Flowseal ' + engine.version : '');
+    const msg = engine ? engine.message : 'Ручное обновление проверит комплект Flowseal и восстановит повреждённые или отсутствующие файлы.';
+    section.innerHTML = '<div class="row1"><span class="' + color + '">' + ico(icon) + '</span><div><b>' + esc(title) + '</b><span class="sm">' + esc(msg) + '</span></div></div>';
+  }
   renderUpBk();
 }
 // Снимок баз, заменённых последним обновлением: его можно вернуть кнопкой.
@@ -2320,21 +2329,29 @@ function watchAssetSync() {
 }
 async function finishAssetSync(d) {
   const A = UP.as, sm = d.summary || {};
-  A.auto = !!d.auto; A.at = hm();
+  A.auto = !!d.auto; A.at = hm(); UP.engine = d.engine || null;
   if (d.error) { A.state = 'error'; A.msg = d.error; if (!A.auto) toast('Ошибка обновления баз', 'err'); }
   else {
     A.changes = sm.changes || []; A.changed = !!sm.changed; A.msg = sm.message || '';
     const n = A.changes.length, what = n + ' ' + plural(n, 'изменение', 'изменения', 'изменений');
-    if ((sm.failed_files || []).length) { A.state = 'partial'; A.failed = sm.failed_files; if (!A.auto || A.changed) toast(A.auto ? 'Базы обновлены при запуске частично' : 'Базы обновлены частично'); }
-    else { A.state = 'done'; if (A.auto) { if (A.changed) toast('Базы Flowseal обновлены при запуске: ' + what, 'ok'); } else toast(A.changed ? 'Базы обновлены: ' + what : 'Изменений нет, файлы актуальны', 'ok'); }
+    A.state = 'done';
+    if (A.auto && A.changed) toast('Базы Flowseal обновлены при запуске: ' + what, 'ok');
+    if (!A.auto && (!UP.engine || UP.engine.state === 'verified')) toast(A.changed ? 'Базы обновлены: ' + what : 'Изменений нет, базы актуальны', 'ok');
   }
   renderUpAs(); loadAssetsBackup();
-  if (A.changed) { await loadStrategies(); FILES.forEach(x => { if (!x.user) LS[x.f].loaded = false; }); }
+  if (UP.engine?.state === 'repaired') {
+    if (!d.error) toast('Комплект Zapret 2 восстановлен', 'ok');
+    await loadStrategies();
+  } else if (UP.engine?.state === 'error' && !d.error) toast('Не удалось восстановить комплект Zapret 2', 'err');
+  if (A.changed) {
+    if (UP.engine?.state !== 'repaired') await loadStrategies();
+    FILES.forEach(x => { if (!x.user) LS[x.f].loaded = false; });
+  }
 }
 $('#up-sync').onclick = async () => {
   const A = UP.as; if (A.state === 'running') return;
   try { await post('/api/updater/assets'); } catch (e) { A.state = 'error'; A.msg = e.message; A.auto = false; renderUpAs(); return; }
-  A.state = 'running'; A.auto = false; A.failed = []; A.changes = []; A.changed = false; renderUpAs();
+  A.state = 'running'; A.auto = false; A.changes = []; A.changed = false; renderUpAs();
   watchAssetSync();
 };
 // Автообновление баз запускает сам Zapretify через 3 с после старта: подхватываем его состояние.
@@ -2342,8 +2359,8 @@ async function resumeAssetSync() {
   const A = UP.as;
   for (let i = 0; i < 6; i++) {
     let d; try { d = await api('/api/updater/assets/status'); } catch (_) { return; }
-    if (d.running) { A.state = 'running'; A.auto = !!d.auto; A.failed = []; A.changes = []; A.changed = false; renderUpAs(); watchAssetSync(); return; }
-    if (d.done) { if (d.auto) finishAssetSync(d); return; }
+    if (d.running) { A.state = 'running'; A.auto = !!d.auto; A.changes = []; A.changed = false; renderUpAs(); watchAssetSync(); return; }
+    if (d.done) { finishAssetSync(d); return; }
     if (!appConfig || !appConfig.app || !appConfig.app.auto_update_assets) return;
     await sleep(1000);
   }

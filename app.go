@@ -33,12 +33,15 @@ type SingleBenchmarkStatus struct {
 }
 
 type App struct {
-	ctx          context.Context
-	appDir       string
-	binDir       string
-	listsDir     string
-	shutdownOnce sync.Once
-	protectionMu sync.Mutex
+	ctx                 context.Context
+	appDir              string
+	binDir              string
+	listsDir            string
+	shutdownOnce        sync.Once
+	protectionMu        sync.Mutex
+	engineFilesMu       sync.Mutex
+	autoBenchmarkActive bool
+	shuttingDown        bool
 
 	cfg      *config.Config
 	runner   zapret.Engine
@@ -59,6 +62,7 @@ type AssetSyncStatus struct {
 	Auto    bool                        `json:"auto"` // started by the application on launch, not by the user
 	Summary *updater.AssetUpdateSummary `json:"summary,omitempty"`
 	Error   string                      `json:"error,omitempty"`
+	Engine  *EngineBundleStatus         `json:"engine,omitempty"`
 }
 
 // startupAssetSyncDelay lets autostarted services settle before the bases are downloaded.
@@ -103,6 +107,7 @@ func (a *App) startup(ctx context.Context) {
 
 	// Clean up any orphan winws process left over from a previous unexpected crash
 	zapret.CleanupOrphans(a.binDir)
+	a.recoverEngineBundle()
 
 	// Autostart services ONLY if explicitly configured by user
 	cfg := a.cfg.Clone()
@@ -245,10 +250,15 @@ func (a *App) IsZapretRunning() bool {
 var errZapretStrategyRequired = errors.New("сначала подберите или выберите стратегию Zapret")
 
 func (a *App) StartZapret(strategyID string) error {
-	if a.isBenchmarkRunning() {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	if a.autoBenchmarkActive || a.isBenchmarkRunning() {
 		return fmt.Errorf("идёт тестирование стратегий — дождитесь его завершения")
 	}
+	return a.startZapret(strategyID)
+}
 
+func (a *App) startZapret(strategyID string) error {
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
@@ -306,6 +316,12 @@ func (a *App) StartZapret(strategyID string) error {
 }
 
 func (a *App) StopZapret() error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	return a.stopZapret()
+}
+
+func (a *App) stopZapret() error {
 	logger.Log("[Zapret] Запрос остановки...")
 	if a.runner != nil {
 		_ = a.runner.Stop()
@@ -349,6 +365,10 @@ func (a *App) ForceKillZapret() error {
 // Shutdown гарантированно и полностью останавливает Zapret, WinDivert, Telegram Proxy и все зависимости
 func (a *App) Shutdown() {
 	a.shutdownOnce.Do(func() {
+		a.engineFilesMu.Lock()
+		defer a.engineFilesMu.Unlock()
+		a.shuttingDown = true
+
 		logger.Log("[App] ===================================================")
 		logger.Log("[App] Завершение работы: остановка Zapret, tg-ws-proxy и всех зависимостей...")
 
@@ -414,6 +434,8 @@ func (a *App) ResetDrivers() error {
 }
 
 func (a *App) InstallZapretService(strategyID string) error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
@@ -437,6 +459,8 @@ func (a *App) InstallZapretService(strategyID string) error {
 }
 
 func (a *App) RemoveZapretService() error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
 	if !platform.IsAdmin() {
 		return platform.RunAsAdmin("--remove-service")
 	}
@@ -541,8 +565,9 @@ func (a *App) snapshotZapretState() zapretState {
 }
 
 // restoreZapretState brings back the protection that was active before a benchmark stopped it.
+// Caller holds engineFilesMu so a repair cannot race with benchmark cleanup.
 func (a *App) restoreZapretState(st zapretState) {
-	if !st.serviceRunning && !st.procRunning {
+	if a.shuttingDown || (!st.serviceRunning && !st.procRunning) {
 		return
 	}
 	logger.Log("[Benchmark] Восстановление Zapret, который работал до тестирования...")
@@ -552,7 +577,7 @@ func (a *App) restoreZapretState(st zapretState) {
 		}
 		return
 	}
-	if err := a.StartZapret(st.strategy); err != nil {
+	if err := a.startZapret(st.strategy); err != nil {
 		logger.Log("[Benchmark] Не удалось восстановить Zapret: %v", err)
 	}
 }
@@ -576,7 +601,11 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 
 	// Remember what was running; it is restored when the test is over.
 	prev := a.snapshotZapretState()
-	defer a.restoreZapretState(prev)
+	defer func() {
+		a.engineFilesMu.Lock()
+		defer a.engineFilesMu.Unlock()
+		a.restoreZapretState(prev)
+	}()
 
 	// 1. Обязательно завершаем запущенный до этого запрет перед началом проверки
 	if err := a.StopZapret(); err != nil {
@@ -623,7 +652,9 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 }
 
 func (a *App) StartSingleBenchmark(strategyID string, method string, targetGroup string) error {
-	if zapret.GetAutoBenchmarkStatus().Running {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	if a.autoBenchmarkActive {
 		return fmt.Errorf("выполняется тестирование всех стратегий")
 	}
 
@@ -674,6 +705,11 @@ func (a *App) GetSingleBenchmarkStatus() SingleBenchmarkStatus {
 }
 
 func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	if a.autoBenchmarkActive {
+		return fmt.Errorf("выполняется тестирование всех стратегий")
+	}
 	a.benchMu.RLock()
 	singleRunning := a.benchStatus.Running
 	a.benchMu.RUnlock()
@@ -696,16 +732,21 @@ func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
 	if len(strategies) == 0 {
 		return fmt.Errorf("нет стратегий для выбранного ядра")
 	}
-	if err := a.StopZapret(); err != nil {
+	if err := a.stopZapret(); err != nil {
 		return err
 	}
 	time.Sleep(300 * time.Millisecond)
 	err := zapret.StartAutoBenchmark(a.runner, strategies, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, func() {
+		a.engineFilesMu.Lock()
+		defer a.engineFilesMu.Unlock()
+		a.autoBenchmarkActive = false
 		a.restoreZapretState(prev)
 	})
 	if err != nil {
 		// The benchmark did not start: bring back what we have just stopped.
 		a.restoreZapretState(prev)
+	} else {
+		a.autoBenchmarkActive = true
 	}
 	return err
 }
@@ -809,34 +850,23 @@ func (a *App) startAssetSync(auto bool) error {
 			summary *updater.AssetUpdateSummary
 			err     error
 		)
-		// Keep the current bases, so an update that turns out broken can be rolled back.
-		staging, backupErr := updater.PrepareAssetsBackup(a.listsDir, a.appDir)
-		if backupErr != nil {
-			logger.Log("[Updater] Не удалось сохранить текущие базы перед обновлением: %v", backupErr)
-		}
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
 					err = fmt.Errorf("внутренняя ошибка синхронизации: %v", r)
 				}
 			}()
-			summary, err = updater.UpdateUpstreamAssets(a.listsDir, a.appDir)
+			summary, err = updater.UpdateCompatibleAssets(a.listsDir, a.appDir)
 		}()
-		if summary != nil && len(summary.UpdatedFiles) > 0 && staging != "" {
-			if commitErr := updater.CommitAssetsBackup(a.appDir, staging); commitErr != nil {
-				logger.Log("[Updater] Не удалось сохранить предыдущие базы: %v", commitErr)
-				updater.DiscardAssetsBackup(staging)
-			}
-		} else {
-			updater.DiscardAssetsBackup(staging) // nothing was replaced: the previous snapshot stays
-		}
-		if err == nil {
+		if err == nil && summary != nil && summary.Changed {
 			a.reloadAssets()
 		}
+		engine := a.syncEngineBundle(auto)
 
 		a.syncMu.Lock()
 		a.syncStatus.Running = false
 		a.syncStatus.Done = true
+		a.syncStatus.Engine = engine
 		if err != nil {
 			a.syncStatus.Error = err.Error()
 		} else {
