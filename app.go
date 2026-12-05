@@ -736,7 +736,7 @@ func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
 		return err
 	}
 	time.Sleep(300 * time.Millisecond)
-	err := zapret.StartAutoBenchmark(a.runner, strategies, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, func() {
+	err := zapret.StartAutoBenchmark(a.runner, strategies, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, a.cloudflareBenchmark(), func() {
 		a.engineFilesMu.Lock()
 		defer a.engineFilesMu.Unlock()
 		a.autoBenchmarkActive = false

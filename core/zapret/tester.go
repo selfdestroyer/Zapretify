@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -238,17 +238,22 @@ func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duratio
 	reader := bufio.NewReader(tlsConn)
 	statusLine, err := reader.ReadString('\n')
 	if err != nil {
-		// Рукопожатие TLS прошло успешно, соединение завершено сервером штатно
-		res.Success = true
-		res.DPIStatus = "pass"
-		res.DPIMessage = "DPI обойден успешно ✓"
-		res.Code = 200
+		res.DPIStatus = "error"
+		res.DPIMessage = "Соединение прервалось до HTTP-ответа"
+		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+			res.DPIStatus = "blocked_timeout"
+			res.DPIMessage = "Таймаут ожидания HTTP-ответа после TLS"
+		}
 		return res
 	}
 
 	var proto string
 	var code int
-	_, _ = fmt.Sscanf(statusLine, "%s %d", &proto, &code)
+	if n, _ := fmt.Sscanf(statusLine, "%s %d", &proto, &code); n != 2 || !strings.HasPrefix(proto, "HTTP/") || code < 100 || code > 599 {
+		res.DPIStatus = "error"
+		res.DPIMessage = "Некорректный HTTP-ответ после TLS"
+		return res
+	}
 	res.Code = code
 
 	// Проверка заголовка Location на предмет редиректа на страницу блокировки РКН
@@ -350,6 +355,9 @@ type StrategyScore struct {
 	StartFailed   bool           `json:"start_failed"` // winws.exe не запустился с этой стратегией
 	Results       []TargetResult `json:"results"`
 	Rank          int            `json:"rank"`
+	Runs          int            `json:"runs,omitempty"`
+	Reliability   float64        `json:"reliability,omitempty"`
+	BreaksControl bool           `json:"breaks_control,omitempty"`
 }
 
 type AutoBenchmarkStatus struct {
@@ -366,6 +374,7 @@ type AutoBenchmarkStatus struct {
 	TargetGroup      string          `json:"target_group"`
 	Leaderboard      []StrategyScore `json:"leaderboard"`
 	Results          []StrategyScore `json:"results"`
+	Baseline         []TargetResult  `json:"baseline,omitempty"`
 	Stopped          bool            `json:"stopped"` // подбор остановлен пользователем до конца списка
 	Error            string          `json:"error,omitempty"`
 }
@@ -487,6 +496,17 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 	sb.WriteString(fmt.Sprintf("Метод проверки:        %s\n", formatMethod(st.Method)))
 	sb.WriteString(fmt.Sprintf("Тестовые адреса:       %s\n", formatTargetGroup(st.TargetGroup)))
 	sb.WriteString("\n")
+	if len(st.Baseline) > 0 {
+		sb.WriteString("БЕЗ ОБХОДА:\n")
+		for _, target := range st.Baseline {
+			result := "нет ответа"
+			if target.Success {
+				result = "доступен"
+			}
+			sb.WriteString(fmt.Sprintf("- %s: %s\n", target.Name, result))
+		}
+		sb.WriteString("\n")
+	}
 
 	if st.BestStrategyID != "" {
 		sb.WriteString("РЕКОМЕНДОВАННАЯ СТРАТЕГИЯ:\n")
@@ -494,6 +514,9 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 		sb.WriteString(fmt.Sprintf("- Название стратегии:  %s\n", st.BestStrategyName))
 		if len(st.Leaderboard) > 0 {
 			best := st.Leaderboard[0]
+			if best.Runs > 0 {
+				sb.WriteString(fmt.Sprintf("- Прогонов:             %d\n", best.Runs))
+			}
 			pct := 0
 			if best.TotalTargets > 0 {
 				pct = (best.PassedTargets * 100) / best.TotalTargets
@@ -564,7 +587,7 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 // StartAutoBenchmark tests every strategy one after another in the background.
 // The application passes the strategies allowed by the selected engine mode.
 // onFinish runs after testing ends and its last engine process has stopped.
-func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, gameFilterMode, gameTCP, gameUDP, method, targetGroup, appDir string, onFinish func()) error {
+func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, gameFilterMode, gameTCP, gameUDP, method, targetGroup, appDir string, extraChecks func(context.Context) []TargetResult, onFinish func()) error {
 	if runner == nil {
 		runner = GetRunner()
 	}
@@ -589,6 +612,7 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 	// Обязательно останавливаем активный zapret перед авто-бенчмарком
 	_ = runner.Stop()
 	if err := StopService(binDir); err != nil {
+		autoBenchMu.Unlock()
 		return err
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -648,6 +672,40 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 
 		var scores []StrategyScore
 		testTargets := GetTargetsByGroup(targetGroup)
+		advanced := runtime.GOOS == "windows"
+		hasControl := false
+		for _, t := range testTargets {
+			hasControl = hasControl || t.Category == "baseline"
+		}
+		if advanced && !hasControl {
+			for _, t := range AllTargets {
+				if t.Category == "baseline" {
+					testTargets = append(testTargets, t)
+				}
+			}
+		}
+
+		measure := func() []TargetResult {
+			extra := make(chan []TargetResult, 1)
+			if advanced && extraChecks != nil && targetGroup != "blockcheck" {
+				go func() { extra <- extraChecks(ctx) }()
+			} else {
+				extra <- nil
+			}
+			return append(CheckAllTargets(testTargets, method, 2000*time.Millisecond), <-extra...)
+		}
+
+		var baseline []TargetResult
+		runs := make(map[string][][]TargetResult)
+		if advanced {
+			autoBenchMu.Lock()
+			autoBenchStatus.CurrentStrategy = "Проверка без обхода"
+			autoBenchMu.Unlock()
+			baseline = measure()
+			autoBenchMu.Lock()
+			autoBenchStatus.Baseline = baseline
+			autoBenchMu.Unlock()
+		}
 
 	strategyLoop:
 		for i, strat := range strategies {
@@ -691,7 +749,7 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 				consecutiveStartFailures = 0
 				anyStarted = true
 				// Выполняем проверку целей
-				targets = CheckAllTargets(testTargets, method, 2000*time.Millisecond)
+				targets = measure()
 				_ = runner.Stop()
 			}
 
@@ -724,27 +782,64 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 				StartFailed:   startFailed,
 				Results:       targets,
 			}
+			if advanced && !startFailed {
+				runs[strat.ID] = [][]TargetResult{targets}
+				score = summarizeBenchmarkRuns(score, runs[strat.ID], baseline)
+			}
 			scores = append(scores, score)
 
+			live := append([]StrategyScore(nil), scores...)
+			if advanced {
+				sortBenchmarkScores(live, true)
+			}
 			autoBenchMu.Lock()
-			autoBenchStatus.Leaderboard = append([]StrategyScore{}, scores...)
-			autoBenchStatus.Results = append([]StrategyScore{}, scores...)
+			autoBenchStatus.Leaderboard = live
+			autoBenchStatus.Results = live
 			autoBenchMu.Unlock()
 
 			time.Sleep(150 * time.Millisecond)
 		}
 
-		// Сортировка таблицы лидеров: наибольшее количество успешных целей, затем наименьшая задержка
-		sort.SliceStable(scores, func(i, j int) bool {
-			if scores[i].SuccessCount != scores[j].SuccessCount {
-				return scores[i].SuccessCount > scores[j].SuccessCount
+		sortBenchmarkScores(scores, advanced)
+		if advanced && !stopped && ctx.Err() == nil {
+			finalists := 0
+			for finalists < len(scores) && finalists < benchmarkRetestCount && scores[finalists].SuccessCount > 0 && !scores[finalists].StartFailed {
+				finalists++
 			}
-			return scores[i].AvgLatencyMs < scores[j].AvgLatencyMs
-		})
-
-		for idx := range scores {
-			scores[idx].Rank = idx + 1
+			for pass := 0; pass < benchmarkExtraRuns && ctx.Err() == nil; pass++ {
+				for i := 0; i < finalists && ctx.Err() == nil; i++ {
+					score := scores[i]
+					autoBenchMu.Lock()
+					autoBenchStatus.CurrentStrategy = "Повторная проверка: " + score.StrategyName
+					autoBenchMu.Unlock()
+					var checked []TargetResult
+					if err := runner.Start(score.StrategyID, binDir, listsDir, gameFilterMode, gameTCP, gameUDP); err == nil {
+						checked = measure()
+						_ = runner.Stop()
+					} else {
+						checked = append([]TargetResult(nil), runs[score.StrategyID][0]...)
+						for j := range checked {
+							checked[j].Success = false
+							checked[j].LatencyMs = -1
+							checked[j].DPIStatus = "error"
+						}
+					}
+					if ctx.Err() == nil {
+						runs[score.StrategyID] = append(runs[score.StrategyID], checked)
+						scores[i] = summarizeBenchmarkRuns(score, runs[score.StrategyID], baseline)
+					}
+				}
+			}
+			if ctx.Err() == nil {
+				sortBenchmarkScores(scores[:finalists], true)
+				for i := range scores {
+					scores[i].Rank = i + 1
+				}
+			} else {
+				sortBenchmarkScores(scores, true)
+			}
 		}
+		stopped = stopped || ctx.Err() != nil
 
 		// Отчёт и последний результат сохраняет defer выше: он срабатывает и при остановке.
 		autoBenchMu.Lock()
