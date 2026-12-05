@@ -71,6 +71,32 @@ button,input,select{font-family:inherit;color:inherit}
 .ib.gear{opacity:0}
 
 /* ---------- ГЛАВНЫЙ ЭКРАН ---------- */
+.mac .windows-only{display:none!important}
+html:not(.mac) .app{min-width:0;min-height:0}
+html:not(.mac) #scr-main .body{gap:9px;padding-bottom:13px}
+html:not(.mac) #scr-main .hero{padding-block:7px;min-height:56px}
+html:not(.mac) #scr-main .hero-ico{width:37px;height:37px}
+html:not(.mac) #scr-main .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
+html:not(.mac) #scr-main .rowc{min-height:56px;padding:6px 9px;gap:8px}
+html:not(.mac) #scr-main .chip{width:30px;height:30px;border-radius:8px}
+html:not(.mac) #scr-main .ctl{gap:2px;flex-shrink:0}
+html:not(.mac) #scr-main .ib.gear{opacity:1}
+html:not(.mac) #scr-main .sw{display:none}
+html:not(.mac) #scr-main .sub{gap:5px;min-width:0}
+html:not(.mac) #scr-main .sub .dot,html:not(.mac) #scr-main .sub .st{flex:none}
+html:not(.mac) #scr-main .sub em{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:0}
+html:not(.mac) #scr-main :is(#card-z,#card-t) .sub{display:grid;grid-template-columns:6px minmax(0,1fr);gap:0 5px;margin-top:1px;line-height:13px}
+html:not(.mac) #scr-main :is(#card-z,#card-t) .sub :is(em,.cferr){grid-column:2;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10.5px;line-height:12px}
+html:not(.mac) #scr-main :is(#card-z,#card-t) .sub :is(em,.cferr)::before{display:none}
+
+html:not(.mac) #scr-main .bottom-actions{margin-top:3px;display:flex;gap:8px}
+.bottom-actions .more{flex:1}
+html:not(.mac) #scr-main .more{height:40px}
+.bottom-actions .win-strategies{flex:0 0 auto}
+.mac .bottom-actions{margin-top:auto;display:flex}
+.mac .zapret-win-caption,html:not(.mac) .zapret-mac-caption{display:none}
+.hero[data-state=error]{--tone:var(--red);--tone-rgb:222,96,110;--tone-soft:var(--red-soft);--tone-line:var(--red-line)}
+
 .top{height:54px;flex:none;display:flex;align-items:center;gap:11px;padding:0 20px}
 .logo{width:28px;height:28px;border-radius:8px;object-fit:contain;box-shadow:0 4px 14px rgba(98,91,246,.35)}
 .top b{font-size:15px;font-weight:700;letter-spacing:-.2px}
@@ -491,6 +517,7 @@ button,input,select{font-family:inherit;color:inherit}
 .pane.adv{transform:translateX(40%);opacity:0;pointer-events:none}
 .dlg-b.onadv .pane.main{transform:translateX(-30%);opacity:0;pointer-events:none}
 .dlg-b.onadv .pane.adv{transform:none;opacity:1;pointer-events:auto}
+.overlay:not(.open) .pane.adv{pointer-events:none}
 .row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--divider)}
 .row:first-child{border-top:0}
 .row.col{flex-direction:column;align-items:stretch;gap:9px}
@@ -637,7 +664,7 @@ select.inp option{background:var(--card)}
       <div class="list" style="--i:1">
         <article class="rowc" id="card-z" data-tone="indigo" data-state="off">
           <div class="chip"><svg class="ico"><use href="#i-shield"/></svg></div>
-          <div class="txt"><h3>YouTube и Discord</h3><div class="sub"><i class="dot" data-s="off"></i><span class="st">Выключен</span><em hidden></em></div></div>
+          <div class="txt"><h3><span class="zapret-win-caption">Zapret</span><span class="zapret-mac-caption">YouTube и Discord</span></h3><div class="sub"><i class="dot" data-s="off"></i><span class="st">Выключен</span><em hidden></em></div></div>
           <div class="ctl">
             <button class="ib gear" id="z-set" aria-label="Настройки Zapret"><svg class="ico g-gear"><use href="#i-gear"/></svg></button>
             <button class="sw" id="sw-z" role="switch" aria-checked="false" aria-label="Zapret: обход блокировок"></button>
@@ -656,14 +683,18 @@ select.inp option{background:var(--card)}
             <button class="sw" id="sw-t" role="switch" aria-checked="false" aria-label="Telegram: прокси"></button>
           </div>
         </article>
+
       </div>
 
-      <button class="more" id="more" style="--i:2">
+      <div class="bottom-actions" style="--i:2">
+      <button class="more win-strategies windows-only" id="main-strategies"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Стратегии</button>
+      <button class="more" id="more">
         <svg class="ico" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path class="k1" d="M14 2v4"/><path class="k2" d="M8 10v4"/><path class="k3" d="M16 18v4"/></svg>
-        <span class="grow">Стратегии и дополнительные действия</span>
+        <span class="grow"><span class="zapret-win-caption">Дополнительные действия</span><span class="zapret-mac-caption">Стратегии и дополнительные действия</span></span>
         <span class="nbadge" id="more-badge" hidden></span>
         <svg class="ico g-chev"><use href="#i-chev"/></svg>
       </button>
+      </div>
     </main>
   </div>
 
@@ -991,11 +1022,15 @@ const nm = id => { const s = stratById(id); return s ? s.name : (id || ''); };
 
 /* состояние служб: S — показываемое, T — целевое во время переключения */
 const S = { z: 'off', t: 'off' }, T = { z: 'off', t: 'off' };
+let activeStrategy = '', protectionBusy = false, protectionError = '';
+const selectedServices = () => ['z', 't'].filter(k => appConfig?.app[k === 'z' ? 'launch_zapret' : 'launch_telegram'] !== false);
+const wsNames = { 'ws-disorder': 'Стандартный', 'ws-disorder2': 'Альтернативный', 'ws-fake': 'Комбинированный' };
+const gameNames = { tcp: 'TCP', udp: 'UDP', all: 'TCP + UDP' };
 const BENCH = { running: false, mode: '', tested: 0, total: 0 };
 
 /* ================= главный экран ================= */
 function render() {
-  const searching = S.z === 'search', pend = S.z === 'pending' || S.t === 'pending';
+  const searching = S.z === 'search', pend = protectionBusy || S.z === 'pending' || S.t === 'pending';
   const on = (S.z === 'on') + (S.t === 'on');
   const hs = (searching || pend) ? 'pending' : on === 2 ? 'on' : on === 1 ? 'partial' : 'off';
   setAttr($('#hero'), 'data-state', hs);
@@ -1010,11 +1045,21 @@ function render() {
     copy[1] = svcBusy ? 'Подтвердите установку паролем администратора' : SVC.outdated ? 'Она от другой версии приложения (' + (SVC.version || '?') + '). Обновление займёт пару секунд'
       : 'Она включает обход блокировок. macOS один раз спросит пароль администратора';
   }
+  if (!MAC() && !searching && !pend) {
+    const choices = selectedServices();
+    const effective = choices.filter(k => S[k] === 'on').length;
+    const complete = choices.length > 0 && effective === choices.length && !TGCF;
+    const state = protectionError ? (on ? 'partial' : 'error') : complete ? 'on' : on ? 'partial' : 'off';
+    setAttr($('#hero'), 'data-state', state);
+    copy[0] = ({ on: 'Обход включён', partial: 'Работает частично', off: 'Обход выключен', error: 'Ошибка запуска' })[state];
+    copy[1] = protectionError || (choices.length ? choices.map(k => k === 'z' ? 'Zapret' : 'Telegram').join(' и ') : 'Выберите компоненты в настройках запуска');
+  }
   setText($('#hero-title'), copy[0]); setText($('#hero-desc'), copy[1]);
   const mb = $('#btn-master'), anyOn = S.z === 'on' || S.t === 'on';
   mb.classList.toggle('btn-danger', anyOn && !pend && !searching); mb.classList.toggle('btn-primary', !anyOn || pend || searching);
-  mb.classList.toggle('is-pending', pend && !searching); mb.disabled = searching;
-  setText($('#master-lbl'), searching ? (BENCH.mode === 'one' ? 'Проверка…' : 'Подбор…') : pend ? 'Применяю…' : anyOn ? 'Остановить всё' : 'Включить всё');
+  mb.classList.toggle('is-pending', pend && !searching); mb.disabled = searching || protectionBusy;
+  setAttr(mb, 'aria-pressed', anyOn);
+  setText($('#master-lbl'), searching ? (BENCH.mode === 'one' ? 'Проверка…' : 'Подбор…') : pend ? 'Применяю…' : anyOn ? (MAC() ? 'Остановить всё' : 'Выключить') : (MAC() ? 'Включить всё' : 'Включить'));
   if (needSvc() && !searching) {
     setText($('#master-lbl'), svcBusy ? 'Установка…' : SVC.outdated ? 'Обновить службу' : SVC.installed ? 'Переустановить' : 'Установить службу');
     mb.classList.remove('btn-danger'); mb.classList.add('btn-primary'); mb.classList.toggle('is-pending', svcBusy);
@@ -1026,18 +1071,26 @@ function render() {
     setText($('.st', sub), st === 'search' ? (BENCH.mode === 'one' ? 'Проверка стратегии…' : 'Подбор · ' + BENCH.tested + ' из ' + BENCH.total) : st === 'pending' ? (T[k] === 'on' ? 'Запуск…' : 'Остановка…') : st === 'on' ? 'Работает' : 'Выключен');
     em.hidden = st !== 'on' || (k === 't' && TGCF);
     if (k === 't') $('#t-err').hidden = st !== 'on' || !TGCF;
-    if (k === 'z') setText(em, nm(appConfig ? appConfig.zapret.strategy : ''));
+    if (k === 'z') {
+      const id = activeStrategy || (appConfig?.zapret.strategy || '');
+      const caption = !MAC() && id && !id.startsWith('zapret2/') ? 'Zapret 1 · ' + nm(id) : nm(id);
+      setText(em, caption);
+      em.title = caption;
+    }
     else if (appConfig) setText(em, (appConfig.tg_proxy.host || '127.0.0.1') + ':' + appConfig.tg_proxy.port);
     setAttr(sw, 'aria-checked', st === 'pending' ? T[k] === 'on' : st === 'on'); sw.classList.toggle('is-pending', st === 'pending'); sw.disabled = st === 'search';
   }
   $('#mini b').style.width = (BENCH.total ? BENCH.tested / BENCH.total * 100 : 0) + '%';
   $('#t-open').disabled = $('#t-copy').disabled = S.t !== 'on';
+  $('.qa', $('#card-t')).hidden = !MAC() && S.t !== 'on';
+
 }
 
 async function pollStatus() {
   let d;
   try { d = await api('/api/status'); } catch (e) { return; }
   VERSION = d.version || VERSION; tgLink = d.tg_link || ''; svcState = d.zapret.service_state || '';
+  activeStrategy = d.zapret.active_strategy || '';
   if (d.platform && d.platform !== PLATFORM) { PLATFORM = d.platform; applyPlatform(); }
   VPNS = d.vpn || []; $('#vpn-badge').hidden = !VPNS.length; SVC = d.service || null;
   const b = d.benchmark || {};
@@ -1053,7 +1106,7 @@ async function pollStatus() {
   render();
   if (!UP.avail) { const v = $('#btn-version-badge'); setText(v, 'v' + VERSION); }
   setText($('#up-app-sub'), 'Zapretify v' + VERSION + ' · GitHub Releases');
-  if (D && D.k === 'z') setText($('#dlg-sub'), dlgSub());
+  if (D && D.k === 'z') { setText($('#dlg-sub'), dlgSub()); syncZapretFeatureStatus(); }
 }
 
 const NAMES = { z: 'Zapret', t: 'Telegram-прокси' };
@@ -1095,6 +1148,20 @@ async function toggle(k) {
 // Обход и VPN могут работать вместе, но так делать не стоит: предупреждаем при каждом запуске Zapret.
 function vpnToast(what) { toast(what + '. Включён VPN — работать вместе можно, но лучше его выключить', 'info', () => openHelp('vpn', { vpn_adapters: VPNS }), 'Подробнее'); }
 async function master() {
+  if (!MAC()) {
+    if (protectionBusy || BENCH.running) return;
+    if (!appConfig) return;
+    const turningOff = S.z === 'on' || S.t === 'on';
+    if (!turningOff && selectedServices().includes('z') && !appConfig.zapret.strategy) {
+      offerStrategySearch();
+      return;
+    }
+    protectionBusy = true; protectionError = ''; render();
+    try { await post('/api/protection?action=' + (turningOff ? 'stop' : 'start')); }
+    catch (e) { protectionError = e.message; toast(e.message, 'err'); }
+    finally { protectionBusy = false; await pollStatus(); render(); }
+    return;
+  }
   if (needSvc() && S.z !== 'search') { installSvc(); return; }
   const turnOff = S.z === 'on' || S.t === 'on', target = turnOff ? 'off' : 'on';
   if (!turnOff && appConfig && !appConfig.zapret.strategy) { offerStrategySearch(); return; }
@@ -1446,23 +1513,24 @@ const CFG = {
   z: () => ({ engine: appConfig.zapret.engine_mode || 'combined', ws: appConfig.zapret.youtube_ws_mode || 'ws-disorder', strategy: appConfig.zapret.strategy, boot: !!appConfig.zapret.boot_start, service: !!(appConfig.zapret.autostart_service || appConfig.zapret.service_mode) || svcInstalled(),
     game: appConfig.zapret.game_filter_mode || 'disabled', tcp: appConfig.zapret.game_filter_tcp || '1024-65535', udp: appConfig.zapret.game_filter_udp || '1024-65535', ipset: appConfig.zapret.ipset_mode || 'none' }),
   t: () => ({ transport: appConfig.tg_proxy.cf_transport || 'auto', port: String(appConfig.tg_proxy.port || 1443), secret: appConfig.tg_proxy.secret || '', autostart: !!appConfig.tg_proxy.autostart }),
-  a: () => ({ autostart_app: !!appConfig.app.autostart_app, start_minimized: !!appConfig.app.start_minimized, auto_update_assets: !!appConfig.app.auto_update_assets }),
+  a: () => ({ launch_zapret: appConfig.app.launch_zapret !== false, launch_telegram: appConfig.app.launch_telegram !== false,
+    autostart_app: !!appConfig.app.autostart_app, start_minimized: !!appConfig.app.start_minimized, auto_update_assets: !!appConfig.app.auto_update_assets }),
 };
 const DEFAULTS = {
   z: () => ({ engine: PLATFORM === 'windows' ? 'zapret2' : 'combined', ws: 'ws-disorder', strategy: PLATFORM === 'windows' ? '' : 'general', service: false, game: 'disabled', tcp: '1024-65535', udp: '1024-65535', ipset: 'none' }),
   t: () => ({ transport: 'auto', port: '1443', secret: D.vals.secret, autostart: false }),
-  a: () => ({ autostart_app: false, start_minimized: false, auto_update_assets: true }),
+  a: () => ({ launch_zapret: true, launch_telegram: true, autostart_app: false, start_minimized: false, auto_update_assets: true }),
 };
 const SCHEMA = {
-  z: { title: 'YouTube и Discord', tone: 'indigo', icon: 'i-shield',
+  z: { title: 'Zapret', macTitle: 'YouTube и Discord', tone: 'indigo', icon: 'i-shield',
     validate: v => { const o = {}; if (v.game !== 'disabled') { if (!portsOk(v.tcp)) o.tcp = 'TCP: формат 1024-65535 или 80,443'; if (!portsOk(v.udp)) o.udp = 'UDP: формат 1024-65535 или 80,443'; } return o; },
     fields: [
       { k: 'engine', win: 1, type: 'engine', label: 'Ядро обхода', opts: () => [['zapret1', 'Zapret 1'], ['zapret2', 'Zapret 2'], ['combined', 'Комбинированный']] },
       { k: 'strategy', type: 'select', label: 'Стратегия обхода', hint: 'auto', opts: () => strategiesForEngine(D.vals.engine).map(s => [s.id, s.name]) },
-      { k: 'ws', win: 1, type: 'select', label: 'YouTube WS', hint: 'Применяется со стратегиями Zapret 2', opts: () => [['disabled', 'Выключен'], ['ws-disorder', 'Стандартный'], ['ws-disorder2', 'Альтернативный'], ['ws-fake', 'Комбинированный']] },
+      { k: 'ws', win: 1, type: 'select', label: 'YouTube WS', feature: 'ws', hint: 'Применяется со стратегиями Zapret 2', opts: () => [['disabled', 'Выключен'], ['ws-disorder', 'Стандартный'], ['ws-disorder2', 'Альтернативный'], ['ws-fake', 'Комбинированный']] },
       { k: 'boot', onlyMac: 1, type: 'switch', label: 'Включать обход при загрузке Mac', hint: 'Служба Zapretify запустит Zapret с выбранной стратегией сразу после включения компьютера, даже без открытого приложения' },
       { k: 'service', win: 1, type: 'switch', label: 'Запускать как службу Windows', hint: 'Обход работает с включения ПК, даже без открытого приложения' },
-      { k: 'game', adv: 1, win: 1, type: 'select', label: 'Game Filter', hint: 'Discord Voice и онлайн-игры', opts: () => [['disabled', 'Отключен (по умолчанию)'], ['udp', 'Только UDP [Рекомендуется]'], ['tcp', 'Только TCP'], ['all', 'Полный (TCP и UDP)']] },
+      { k: 'game', adv: 1, win: 1, type: 'select', label: 'Игровой фильтр', feature: 'game', hint: 'Discord Voice и онлайн-игры', opts: () => [['disabled', 'Отключен (по умолчанию)'], ['udp', 'Только UDP [Рекомендуется]'], ['tcp', 'Только TCP'], ['all', 'Полный (TCP и UDP)']] },
       { type: 'ports', adv: 1, win: 1, label: 'Диапазоны портов игры', hint: 'TCP и UDP (Voice). Например: 1024-65535' },
       { k: 'ipset', adv: 1, type: 'select', label: 'Режим IPSet списков', opts: () => [['none', 'Выключен (none)'], ['loaded', 'Загружен (loaded)'], ['any', 'Любой IP (any)']] }] },
   t: { title: 'Telegram', tone: 'teal', icon: 'i-send', advLabel: 'Задержка до дата-центров', advIcon: 'i-activity',
@@ -1475,12 +1543,14 @@ const SCHEMA = {
       { k: 'transport', type: 'select', label: 'Транспорт Cloudflare', hint: 'Авто пробует WS без TLS после таймаута WSS', opts: () => [['wss', 'Только WSS'], ['auto', 'Авто'], ['ws', 'Только WS']] },
       { type: 'tgfix' },
       { type: 'dc', adv: 1, label: 'Задержка до дата-центров' }] },
-  a: { title: 'Приложение', tone: 'indigo', icon: 'i-gear',
+  a: { title: 'Приложение', tone: 'indigo', icon: 'i-gear', advLabel: 'Что включать главным переключателем',
     fields: [{ k: 'autostart_app', type: 'switch', label: 'Открывать Zapretify при входе в Windows', hint: 'Через планировщик задач, без запроса UAC',
         mac: { label: 'Открывать Zapretify при входе в систему', hint: 'Через объекты входа macOS (LaunchAgent)' } },
       { k: 'start_minimized', type: 'switch', label: 'Запускать свёрнутым в трей', hint: 'Окно не появляется при автозапуске; открыть его можно из трея',
         mac: { label: 'Запускать без окна', hint: 'При автозапуске остаётся только значок в строке меню; окно открывается из него' } },
-      { k: 'auto_update_assets', type: 'switch', label: 'Обновлять базы Flowseal при запуске', hint: 'Стратегии, списки и IP-лист; ваши списки не меняются' }] },
+      { k: 'auto_update_assets', type: 'switch', label: 'Обновлять базы Flowseal при запуске', hint: 'Стратегии, списки и IP-лист; ваши списки не меняются' },
+      { k: 'launch_zapret', adv: 1, win: 1, type: 'switch', label: 'Zapret' },
+      { k: 'launch_telegram', adv: 1, win: 1, type: 'switch', label: 'Telegram-прокси' }] },
 };
 let D = null;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -1496,8 +1566,21 @@ function strategyHint() {
     ? '<span class="hl"><span>Лучшая по подбору: ' + esc(LAST.strategy_name || nm(LAST.strategy_id)) + ' · ' + LAST.success_count + ' из ' + LAST.total_count + '</span><button class="link" data-best>Выбрать</button><i>·</i><button class="link" data-auto>Подобрать заново</button></span>'
     : '<span class="hl"><span>Не знаете, что выбрать?</span><button class="link" data-auto>Подобрать автоматически</button></span>';
 }
+function syncZapretFeatureStatus() {
+  const cfg = appConfig?.zapret;
+  const running = S.z === 'on';
+  const ws = cfg?.youtube_ws_mode || 'ws-disorder';
+  const game = cfg?.game_filter_mode;
+  const wsStatus = $('[data-feature-status="ws"]');
+  const gameStatus = $('[data-feature-status="game"]');
+  if (wsStatus) setText(wsStatus, ws === 'disabled' ? 'Сейчас выключен' :
+    !running ? 'Zapret остановлен' : !activeStrategy.startsWith('zapret2/') ? 'Требуется Zapret 2' : 'Сейчас активен · ' + (wsNames[ws] || ws));
+  if (gameStatus) setText(gameStatus, !gameNames[game] ? 'Сейчас выключен' :
+    running ? 'Сейчас активен · ' + gameNames[game] : 'Zapret остановлен');
+}
 function rowHTML(f) {
-  const t = '<div class="row-t"><b>' + f.label + '</b>' + (f.hint === 'auto' ? strategyHint() : f.hint ? '<span>' + f.hint + '</span>' : '') + '</div>';
+  const featureStatus = f.feature ? '<span data-feature-status="' + f.feature + '"></span>' : '';
+  const t = '<div class="row-t"><b>' + f.label + '</b>' + (f.hint === 'auto' ? strategyHint() : f.hint ? '<span>' + f.hint + '</span>' : '') + featureStatus + '</div>';
   if (f.type === 'switch') return '<div class="row">' + t + '<button class="sw" role="switch" data-k="' + f.k + '" aria-checked="false" aria-label="' + esc(f.label) + '"></button></div>';
   if (f.type === 'engine') {
     const buttons = f.opts().map(o => '<button type="button" aria-pressed="false" data-engine="' + esc(o[0]) + '">' + esc(o[1]) + '</button>').join('');
@@ -1531,7 +1614,7 @@ async function pingDCs() {
   btn.classList.remove('is-pending'); $('span', btn).textContent = 'Замерить ещё раз';
 }
 function buildDlg() {
-  const sc = SCHEMA[D.k]; $('#dlg-title').textContent = sc.title;
+  const sc = SCHEMA[D.k]; $('#dlg-title').textContent = MAC() && sc.macTitle ? sc.macTitle : sc.title;
   const ch = $('#dlg-chip'), tn = sc.tone === 'teal' ? ['--teal', '--teal-soft', '--teal-line'] : ['--indigo', '--indigo-soft', '--indigo-line'];
   ch.style.cssText = '--c:var(' + tn[0] + ');--c-soft:var(' + tn[1] + ');--c-line:var(' + tn[2] + ')'; $('use', ch).setAttribute('href', '#' + sc.icon);
   const fields = sc.fields.filter(f => !(f.win && MAC()) && !(f.onlyMac && !MAC())).map(f => MAC() && f.mac ? Object.assign({}, f, f.mac) : f);
@@ -1571,6 +1654,7 @@ function syncControls() {
   const pr = $('[data-ports]', b); if (pr) pr.hidden = D.vals.game === 'disabled';
   const sd = $('#sdesc', b); if (sd) { const s = stratById(D.vals.strategy); setText(sd, s ? s.description || '' : ''); }
   const sn = $('#sec-note', b); if (sn) sn.hidden = D.vals.secret === D.saved.secret;
+  if (D.k === 'z') syncZapretFeatureStatus();
   const dirty = !same(D.vals, D.saved), bad = Object.keys(e).length > 0;
   $('#dirty').classList.toggle('show', dirty);
   if (!D.saving) $('#dlg-save').disabled = !dirty || bad;
@@ -1720,7 +1804,10 @@ const SAVE = {
     return 'Настройки сохранены';
   },
   async a(v) {
-    await saveConfig(c => { c.app.autostart_app = v.autostart_app; c.app.start_minimized = v.start_minimized; c.app.auto_update_assets = v.auto_update_assets; });
+    await saveConfig(c => { c.app.launch_zapret = v.launch_zapret; c.app.launch_telegram = v.launch_telegram;
+      c.app.autostart_app = v.autostart_app; c.app.start_minimized = v.start_minimized; c.app.auto_update_assets = v.auto_update_assets; });
+    protectionError = '';
+
     return 'Настройки сохранены';
   },
 };
@@ -2220,6 +2307,8 @@ $('#t-copy').onclick = async e => {
   u.setAttribute('href', '#i-copy'); b.classList.remove('ok');
 };
 $('#btn-master').onclick = master;
+$('#main-strategies').onclick = openSearch;
+window.addEventListener('zapret-protection-error', e => { protectionError = e.detail; toast(e.detail, 'err'); pollStatus(); });
 
 // У кнопок-иконок подсказка при наведении совпадает с подписью для экранного диктора.
 $$('button[aria-label]:not([title])').forEach(b => b.title = b.getAttribute('aria-label'));

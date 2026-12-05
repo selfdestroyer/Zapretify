@@ -38,6 +38,7 @@ type App struct {
 	binDir       string
 	listsDir     string
 	shutdownOnce sync.Once
+	protectionMu sync.Mutex
 
 	cfg      *config.Config
 	runner   zapret.Engine
@@ -207,8 +208,20 @@ func (a *App) GetZapretStatus() map[string]interface{} {
 	}
 
 	isRunning := svcState == "RUNNING" || procRunning
+	activeStrategy := ""
+	if procRunning {
+		activeStrategy = a.runner.GetActiveStrategy()
+	} else if svcState == "RUNNING" && a.registry != nil {
+		for _, strategy := range a.registry.List() {
+			if strategy.Name == stratName {
+				activeStrategy = strategy.ID
+				break
+			}
+		}
+	}
 
 	return map[string]interface{}{
+		"active_strategy":   activeStrategy,
 		"is_running":        isRunning,
 		"service_state":     svcState,
 		"service_strategy":  stratName,

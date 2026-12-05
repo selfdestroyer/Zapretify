@@ -15,7 +15,7 @@ import (
 	"zapretify/core/logger"
 )
 
-const Version = "2.0.8"
+const Version = "2.0.9"
 const DefaultGithubRepo = "selfdestroyer/Zapretify"
 
 var (
@@ -85,6 +85,8 @@ func ValidateDomain(d string) error {
 }
 
 type AppConfig struct {
+	LaunchZapret     bool   `json:"launch_zapret"`
+	LaunchTelegram   bool   `json:"launch_telegram"`
 	Theme            string `json:"theme"`
 	Language         string `json:"language"`
 	AutostartApp     bool   `json:"autostart_app"`
@@ -241,6 +243,8 @@ func defaultConfigForPlatform(platform string) *Config {
 
 	return &Config{
 		App: AppConfig{
+			LaunchZapret:     true,
+			LaunchTelegram:   true,
 			Theme:            "dark",
 			Language:         "ru",
 			AutostartApp:     false,
