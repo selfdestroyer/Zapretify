@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"zapretify/core/config"
 	"zapretify/core/logger"
 	"zapretify/core/platform"
 )
@@ -181,7 +182,11 @@ func (p *ProcessRunner) Start(
 		return fmt.Errorf("unknown strategy: %s", strategyID)
 	}
 
-	winwsExe, workDir, args := strat.processCommand(binDir, listsDir, gameFilterMode, gameTCPRange, gameUDPRange)
+	youtubeWS := ""
+	if strat.UsesZapret2() {
+		youtubeWS = config.Get().Clone().Zapret.YouTubeWSMode
+	}
+	winwsExe, workDir, args := strat.processCommand(binDir, listsDir, gameFilterMode, gameTCPRange, gameUDPRange, youtubeWS)
 	exeName := filepath.Base(winwsExe)
 
 	p.mu.Lock()

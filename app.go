@@ -169,22 +169,33 @@ func (a *App) SaveConfig(cfg *config.Config) error {
 }
 
 // Zapret
-func (a *App) GetStrategies() []zapret.Strategy {
+func (a *App) GetStrategies(engineMode string) []zapret.Strategy {
 	if a.registry == nil {
 		return nil
 	}
-	return a.registry.List()
+	catalog := a.registry.List()
+	strategies := make([]zapret.Strategy, 0, len(catalog))
+	for _, strategy := range catalog {
+		if strategy.SupportsEngine(engineMode) {
+			strategies = append(strategies, strategy)
+		}
+	}
+	return strategies
 }
 
 func (a *App) IsValidStrategy(id string) bool {
+	return a.isStrategyForEngine(id, a.cfg.Clone().Zapret.EngineMode)
+}
+
+func (a *App) isStrategyForEngine(id, engineMode string) bool {
 	if id == "" {
 		return true
 	}
 	if a.registry == nil {
 		return true
 	}
-	_, ok := a.registry.Find(id)
-	return ok
+	strategy, ok := a.registry.Find(id)
+	return ok && strategy.SupportsEngine(engineMode)
 }
 
 func (a *App) GetZapretStatus() map[string]interface{} {
@@ -228,19 +239,16 @@ func (a *App) StartZapret(strategyID string) error {
 		strategyID = cfg.Zapret.Strategy
 		// A stale/unknown strategy ID in config.json must not prevent starting.
 		if a.registry != nil {
-			if _, ok := a.registry.Find(strategyID); !ok {
-				if def, ok := a.registry.Default(); ok {
-					logger.Log("[Zapret] Стратегия '%s' из конфигурации не найдена. Используется '%s'.", strategyID, def.ID)
-					strategyID = def.ID
+			if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+				if choices := a.GetStrategies(cfg.Zapret.EngineMode); len(choices) > 0 {
+					strategyID = choices[0].ID
 				}
 			}
 		}
 	}
 
-	if cfg.Zapret.ServiceMode && a.registry != nil {
-		if strategy, ok := a.registry.Find(strategyID); ok && strategy.UsesZapret2() {
-			return zapret.ErrZapret2Service
-		}
+	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+		return fmt.Errorf("стратегия недоступна для выбранного ядра: %s", strategyID)
 	}
 
 	logger.Log("[Zapret] Запуск стратегии '%s' (service_mode=%v)...", strategyID, cfg.Zapret.ServiceMode)
@@ -254,52 +262,17 @@ func (a *App) StartZapret(strategyID string) error {
 	}
 
 	if cfg.Zapret.ServiceMode {
-		status, installedStrategy, _ := zapret.GetServiceStatus()
-		logger.Log("[Zapret] Текущее состояние службы SCM: %s", status)
-
-		// The service has its strategy baked into its command line. If another strategy was
-		// requested, the service must be reinstalled, otherwise the choice would be silently ignored.
-		if (status == "RUNNING" || status == "STOPPED") && a.registry != nil && platform.IsAdmin() {
-			if strat, ok := a.registry.Find(strategyID); ok && installedStrategy != "" && installedStrategy != strat.Name {
-				logger.Log("[Zapret] Служба установлена со стратегией '%s', запрошена '%s'. Переустановка службы...", installedStrategy, strat.Name)
-				if err := zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP); err == nil {
-					logger.Log("[Zapret] Служба переустановлена с новой стратегией.")
-					return nil
-				} else {
-					logger.Log("[Zapret] Не удалось переустановить службу: %v", err)
-				}
-			}
-		}
-
-		if status == "RUNNING" {
-			logger.Log("[Zapret] Служба уже активна.")
-			return nil
-		}
-		if status == "STOPPED" {
-			err := zapret.StartService(a.binDir)
-			if err == nil {
-				logger.Log("[Zapret] Служба Windows SCM успешно запущена.")
+		status, _, _ := zapret.GetServiceStatus()
+		matches := zapret.ServiceSettingsMatch(strategyID, a.binDir, a.listsDir, cfg.Zapret)
+		if matches {
+			if status == "RUNNING" {
 				return nil
 			}
-			logger.Log("[Zapret] Ошибка старта существующей службы: %v. Попытка переустановки...", err)
-			if platform.IsAdmin() {
-				err = zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
-				if err == nil {
-					logger.Log("[Zapret] Служба переустановлена и запущена.")
-					return nil
-				}
-				logger.Log("[Zapret] Ошибка установки службы: %v", err)
+			if status == "STOPPED" {
+				return zapret.StartService(a.binDir)
 			}
 		}
-		if status == "NOT_INSTALLED" && platform.IsAdmin() {
-			err := zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
-			if err == nil {
-				logger.Log("[Zapret] Служба установлена и запущена.")
-				return nil
-			}
-			logger.Log("[Zapret] Ошибка установки новой службы: %v", err)
-		}
-		logger.Log("[Zapret] Служба недоступна или завершилась с ошибкой. Откат на переносимый процесс runner...")
+		return zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
 	}
 
 	// Portable process runner
@@ -311,7 +284,7 @@ func (a *App) StartZapret(strategyID string) error {
 	// Тогда новый winws сразу завершается с «already running with the same filter». StopService
 	// останавливает службу и завершает только winws.exe из a.binDir; чужие копии не трогаются.
 	if err := zapret.StopService(a.binDir); err != nil {
-		logger.Log("[Zapret] Не удалось освободить фильтр перед запуском: %v", err)
+		return fmt.Errorf("не удалось остановить службу перед запуском: %w", err)
 	}
 	err := a.runner.Start(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
 	if err != nil {
@@ -327,8 +300,9 @@ func (a *App) StopZapret() error {
 	if a.runner != nil {
 		_ = a.runner.Stop()
 	}
-	_ = zapret.StopService(a.binDir)
-	time.Sleep(200 * time.Millisecond)
+	if err := zapret.StopService(a.binDir); err != nil {
+		return err
+	}
 	logger.Log("[Zapret] Остановка завершена.")
 	return nil
 }
@@ -433,6 +407,14 @@ func (a *App) InstallZapretService(strategyID string) error {
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
+	}
+	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+		return fmt.Errorf("стратегия недоступна для выбранного ядра: %s", strategyID)
+	}
+	if a.runner != nil {
+		if err := a.runner.Stop(); err != nil {
+			return err
+		}
 	}
 	_ = zapret.SetIPSetMode(a.listsDir, cfg.Zapret.IPSetMode)
 	if !platform.IsAdmin() {
@@ -557,6 +539,9 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
 	}
+	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+		return zapret.BenchmarkResult{}, fmt.Errorf("стратегия недоступна для выбранного ядра: %s", strategyID)
+	}
 	if method == "" {
 		method = "all"
 	}
@@ -571,7 +556,9 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 	defer a.restoreZapretState(prev)
 
 	// 1. Обязательно завершаем запущенный до этого запрет перед началом проверки
-	_ = a.StopZapret()
+	if err := a.StopZapret(); err != nil {
+		return zapret.BenchmarkResult{}, err
+	}
 	time.Sleep(300 * time.Millisecond)
 
 	stratName := strategyID
@@ -682,9 +669,15 @@ func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
 
 	prev := a.snapshotZapretState()
 	// Обязательно завершаем запущенный до этого запрет
-	_ = a.StopZapret()
+	strategies := a.GetStrategies(cfg.Zapret.EngineMode)
+	if len(strategies) == 0 {
+		return fmt.Errorf("нет стратегий для выбранного ядра")
+	}
+	if err := a.StopZapret(); err != nil {
+		return err
+	}
 	time.Sleep(300 * time.Millisecond)
-	err := zapret.StartAutoBenchmark(a.runner, a.registry, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, func() {
+	err := zapret.StartAutoBenchmark(a.runner, strategies, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, func() {
 		a.restoreZapretState(prev)
 	})
 	if err != nil {

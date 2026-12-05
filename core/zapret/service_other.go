@@ -2,6 +2,8 @@
 
 package zapret
 
+import "zapretify/core/config"
+
 func GetServiceStatus() (string, string, error) {
 	return "NOT_SUPPORTED", "", nil
 }
@@ -20,4 +22,8 @@ func StartService(binDir string) error {
 
 func StopService(binDir string) error {
 	return nil
+}
+
+func ServiceSettingsMatch(_, _, _ string, _ config.ZapretConfig) bool {
+	return false
 }

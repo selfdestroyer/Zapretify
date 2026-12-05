@@ -953,6 +953,10 @@ const msText = v => v >= 0 ? Math.round(v) + ' мс' : '—';
 /* ================= данные приложения ================= */
 let appConfig = null;      // полный config.json, как его отдаёт /api/config
 let STRATS = [];           // [{id, name, description}]
+let CATALOG = [];
+function strategiesForEngine(mode) {
+  return CATALOG.filter(s => mode === 'zapret2' ? s.id.startsWith('zapret2/') : mode !== 'zapret1' || !s.id.startsWith('zapret2/'));
+}
 let LAST = null;           // последний подбор (/api/zapret/benchmark-all/last)
 let VERSION = '';
 let tgLink = '';
@@ -981,7 +985,7 @@ function applyPlatform() {
 const TARGETS = { all: [], yt_discord: [], blockcheck: [] };
 const CATKEY = { youtube: 'yt', discord: 'dc', blockcheck: 'bc', baseline: 'bl' };
 
-const stratById = id => STRATS.find(s => s.id === id);
+const stratById = id => CATALOG.find(s => s.id === id);
 const nm = id => { const s = stratById(id); return s ? s.name : (id || ''); };
 
 /* состояние служб: S — показываемое, T — целевое во время переключения */
@@ -1114,7 +1118,7 @@ function syncParams() {
   setText($('#pv'), TNAME[SR.cfg.targets] + ' · ' + tcount(SR.cfg.targets) + ' · ' + PARAM_M[SR.cfg.method]);
 }
 function renderLast() {
-  const el = $('#last'); el.hidden = !LAST || SR.mode === 'one';
+  const el = $('#last'); el.hidden = !LAST || SR.mode === 'one' || !STRATS.some(s => s.id === LAST.strategy_id);
   if (LAST) {
     setText($('#last-t'), ago(Date.now() - new Date(LAST.finished_at).getTime())); setText($('#last-n'), LAST.strategy_name || nm(LAST.strategy_id));
     setText($('#last-s'), LAST.success_count + ' из ' + LAST.total_count + (LAST.avg_latency_ms >= 0 ? ' · ' + Math.round(LAST.avg_latency_ms) + ' мс' : ''));
@@ -1347,7 +1351,7 @@ function syncMode() {
 }
 function fillOne() {
   const sel = $('#one-sel'), curId = appConfig ? appConfig.zapret.strategy : '';
-  if (!SR.oneId) SR.oneId = curId;
+  if (!STRATS.some(s => s.id === SR.oneId)) SR.oneId = STRATS.find(s => s.id === curId)?.id || STRATS[0]?.id || '';
   const html = STRATS.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + (s.id === curId ? ' · используется' : LAST && s.id === LAST.strategy_id ? ' · лучшая по подбору' : '') + '</option>').join('');
   if (sel._h !== html) { sel._h = html; sel.innerHTML = html; }
   sel.value = SR.oneId;
@@ -1356,7 +1360,9 @@ function fillOne() {
 /* применить стратегию: сохраняем в конфиг и запускаем Zapret с ней */
 let applying = false;
 async function applyStrategy(id, btn) {
-  if (applying || !appConfig) return; applying = true;
+  if (applying || !appConfig) return;
+  if (!STRATS.some(s => s.id === id)) { toast('Стратегия недоступна для выбранного ядра', 'err'); return; }
+  applying = true;
   const orig = btn ? btn.innerHTML : '';
   if (btn) { btn.innerHTML = '<i class="spin" style="display:block"></i>Применяю…'; btn.style.pointerEvents = 'none'; }
   try {
@@ -1423,13 +1429,13 @@ const portsOk = s => /^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/.test(s) && s.s
 const SECRET_RE = /^[0-9a-f]{32}$/i;
 const svcInstalled = () => svcState === 'RUNNING' || svcState === 'STOPPED';
 const CFG = {
-  z: () => ({ strategy: appConfig.zapret.strategy, boot: !!appConfig.zapret.boot_start, service: !!(appConfig.zapret.autostart_service || appConfig.zapret.service_mode) || svcInstalled(),
+  z: () => ({ engine: appConfig.zapret.engine_mode || 'combined', ws: appConfig.zapret.youtube_ws_mode || 'ws-disorder', strategy: appConfig.zapret.strategy, boot: !!appConfig.zapret.boot_start, service: !!(appConfig.zapret.autostart_service || appConfig.zapret.service_mode) || svcInstalled(),
     game: appConfig.zapret.game_filter_mode || 'disabled', tcp: appConfig.zapret.game_filter_tcp || '1024-65535', udp: appConfig.zapret.game_filter_udp || '1024-65535', ipset: appConfig.zapret.ipset_mode || 'none' }),
   t: () => ({ port: String(appConfig.tg_proxy.port || 1443), secret: appConfig.tg_proxy.secret || '', autostart: !!appConfig.tg_proxy.autostart }),
   a: () => ({ autostart_app: !!appConfig.app.autostart_app, start_minimized: !!appConfig.app.start_minimized, auto_update_assets: !!appConfig.app.auto_update_assets }),
 };
 const DEFAULTS = {
-  z: () => ({ strategy: 'general', service: false, game: 'disabled', tcp: '1024-65535', udp: '1024-65535', ipset: 'none' }),
+  z: () => ({ engine: 'combined', ws: 'ws-disorder', strategy: 'general', service: false, game: 'disabled', tcp: '1024-65535', udp: '1024-65535', ipset: 'none' }),
   t: () => ({ port: '1443', secret: D.vals.secret, autostart: false }),
   a: () => ({ autostart_app: false, start_minimized: false, auto_update_assets: true }),
 };
@@ -1437,7 +1443,9 @@ const SCHEMA = {
   z: { title: 'YouTube и Discord', tone: 'indigo', icon: 'i-shield',
     validate: v => { const o = {}; if (v.game !== 'disabled') { if (!portsOk(v.tcp)) o.tcp = 'TCP: формат 1024-65535 или 80,443'; if (!portsOk(v.udp)) o.udp = 'UDP: формат 1024-65535 или 80,443'; } return o; },
     fields: [
-      { k: 'strategy', type: 'select', label: 'Стратегия обхода', hint: 'auto', opts: () => STRATS.map(s => [s.id, s.name]) },
+      { k: 'engine', win: 1, type: 'engine', label: 'Ядро обхода', opts: () => [['zapret1', 'Zapret 1'], ['zapret2', 'Zapret 2'], ['combined', 'Комбинированный']] },
+      { k: 'strategy', type: 'select', label: 'Стратегия обхода', hint: 'auto', opts: () => strategiesForEngine(D.vals.engine).map(s => [s.id, s.name]) },
+      { k: 'ws', win: 1, type: 'select', label: 'YouTube WS', hint: 'Применяется со стратегиями Zapret 2', opts: () => [['disabled', 'Выключен'], ['ws-disorder', 'Стандартный'], ['ws-disorder2', 'Альтернативный'], ['ws-fake', 'Комбинированный']] },
       { k: 'boot', onlyMac: 1, type: 'switch', label: 'Включать обход при загрузке Mac', hint: 'Служба Zapretify запустит Zapret с выбранной стратегией сразу после включения компьютера, даже без открытого приложения' },
       { k: 'service', win: 1, type: 'switch', label: 'Запускать как службу Windows', hint: 'Обход работает с включения ПК, даже без открытого приложения' },
       { k: 'game', adv: 1, win: 1, type: 'select', label: 'Game Filter', hint: 'Discord Voice и онлайн-игры', opts: () => [['disabled', 'Отключен (по умолчанию)'], ['udp', 'Только UDP [Рекомендуется]'], ['tcp', 'Только TCP'], ['all', 'Полный (TCP и UDP)']] },
@@ -1463,19 +1471,23 @@ let D = null;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function dlgSub() {
   if (!D) return '';
-  if (D.k === 'z') return 'Режим: ' + (MAC() ? 'служба Zapretify' : svcInstalled() ? 'системная служба Windows' : 'процесс winws.exe') + ' · ' + (S.z === 'on' ? 'работает' : S.z === 'search' ? 'идёт проверка' : 'остановлен');
+  if (D.k === 'z') return 'Режим: ' + (MAC() ? 'служба Zapretify' : svcInstalled() ? 'системная служба Windows' : 'обычный запуск') + ' · ' + (S.z === 'on' ? 'работает' : S.z === 'search' ? 'идёт проверка' : 'остановлен');
   if (D.k === 't') return 'Локальный MTProto WebSocket-мост · Fake TLS';
   return 'Zapretify v' + VERSION;
 }
 const errs = () => SCHEMA[D.k].validate ? SCHEMA[D.k].validate(D.vals) : {};
 function strategyHint() {
-  return LAST
+  return LAST && strategiesForEngine(D.vals.engine).some(s => s.id === LAST.strategy_id)
     ? '<span class="hl"><span>Лучшая по подбору: ' + esc(LAST.strategy_name || nm(LAST.strategy_id)) + ' · ' + LAST.success_count + ' из ' + LAST.total_count + '</span><button class="link" data-best>Выбрать</button><i>·</i><button class="link" data-auto>Подобрать заново</button></span>'
     : '<span class="hl"><span>Не знаете, что выбрать?</span><button class="link" data-auto>Подобрать автоматически</button></span>';
 }
 function rowHTML(f) {
   const t = '<div class="row-t"><b>' + f.label + '</b>' + (f.hint === 'auto' ? strategyHint() : f.hint ? '<span>' + f.hint + '</span>' : '') + '</div>';
   if (f.type === 'switch') return '<div class="row">' + t + '<button class="sw" role="switch" data-k="' + f.k + '" aria-checked="false" aria-label="' + esc(f.label) + '"></button></div>';
+  if (f.type === 'engine') {
+    const buttons = f.opts().map(o => '<button type="button" aria-pressed="false" data-engine="' + esc(o[0]) + '">' + esc(o[1]) + '</button>').join('');
+    return '<div class="row col">' + t + '<div class="seg2" role="group" aria-label="' + esc(f.label) + '">' + buttons + '</div></div>';
+  }
   if (f.type === 'select') {
     const s = '<div class="selwrap"><select class="inp" data-k="' + f.k + '" aria-label="' + esc(f.label) + '">' + f.opts().map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('') + '</select>' + ico('i-down') + '</div>';
     return '<div class="row col">' + t + (f.k === 'strategy' ? '<div class="selrow">' + s + '<button class="btn btn-ghost" data-check title="Проверить выбранную стратегию">' + ico('i-activity') + 'Проверить</button></div><div class="sdesc" id="sdesc"></div>' : s) + '</div>';
@@ -1517,6 +1529,23 @@ function buildDlg() {
 }
 function syncControls() {
   const e = errs(), b = $('#dlg-body');
+  if (D.k === 'z') {
+    $$('[data-engine]', b).forEach(button => {
+      const active = button.dataset.engine === D.vals.engine;
+      button.classList.toggle('on', active);
+      setAttr(button, 'aria-pressed', active);
+    });
+    const choices = strategiesForEngine(D.vals.engine);
+    if (!choices.some(s => s.id === D.vals.strategy)) D.vals.strategy = choices[0]?.id || '';
+    const select = $('[data-k="strategy"]', b);
+    const options = choices.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('');
+    if (select._options !== options) { select.innerHTML = options; select._options = options; }
+    $('[data-check]', b).disabled = D.vals.engine !== D.saved.engine || !D.vals.strategy;
+    const best = $('[data-best]', b);
+    if (best) best.disabled = !choices.some(s => s.id === LAST?.strategy_id);
+    const ws = $('[data-k="ws"]', b);
+    if (ws) ws.closest('.row').hidden = D.vals.engine === 'zapret1';
+  }
   for (const k of Object.keys(D.vals)) {
     const el = $('[data-k="' + k + '"]', b); if (!el) continue; const v = D.vals[k];
     if (el.classList.contains('sw')) setAttr(el, 'aria-checked', !!v); else if (el.value !== String(v)) el.value = v;
@@ -1577,6 +1606,10 @@ function closeDlg(discard) { if (discard && D && !same(D.vals, D.saved)) toast('
 const body = $('#dlg-body');
 body.addEventListener('click', e => {
   if (!D) return;
+  const engine = e.target.closest('[data-engine]');
+  if (engine && !D.saving) {
+    D.vals.engine = engine.dataset.engine; clearErr(); syncControls(); return;
+  }
   if (e.target.closest('#adv-go')) { body.classList.add('onadv'); setText($('#dlg-sub'), SCHEMA[D.k].advLabel || 'Дополнительно'); return; }
   if (e.target.closest('#adv-back')) { body.classList.remove('onadv'); setText($('#dlg-sub'), dlgSub()); return; }
   const sw = e.target.closest('.sw'); if (sw && !D.saving) { D.vals[sw.dataset.k] = sw.getAttribute('aria-checked') !== 'true'; clearErr(); syncControls(); }
@@ -1608,14 +1641,16 @@ async function restarting(k, fn) {
 const SAVE = {
   async z(v, old) {
     const filtersChanged = old.game !== v.game || old.tcp !== v.tcp || old.udp !== v.udp;
-    const changed = old.strategy !== v.strategy || filtersChanged || old.ipset !== v.ipset;
+    const wsChanged = old.ws !== v.ws;
+    const changed = old.strategy !== v.strategy || filtersChanged || wsChanged || old.ipset !== v.ipset;
     if (old.ipset !== v.ipset) await post('/api/zapret/ipset-mode?mode=' + encodeURIComponent(v.ipset));
     if (MAC() && (old.boot !== v.boot || (v.boot && old.strategy !== v.strategy))) {
       await post('/api/zapret/boot?enabled=' + (v.boot ? 1 : 0));
       await saveConfig(c => { c.zapret.boot_start = v.boot; });
       if (old.boot !== v.boot && !changed) return v.boot ? 'Обход будет включаться при загрузке Mac' : 'Обход при загрузке Mac выключен';
     }
-    await saveConfig(c => { Object.assign(c.zapret, { strategy: v.strategy, game_filter_mode: v.game, game_filter_tcp: v.tcp, game_filter_udp: v.udp, ipset_mode: v.ipset, autostart_service: v.service, service_mode: v.service }); });
+    await saveConfig(c => { Object.assign(c.zapret, { strategy: v.strategy, engine_mode: v.engine, youtube_ws_mode: v.ws, game_filter_mode: v.game, game_filter_tcp: v.tcp, game_filter_udp: v.udp, ipset_mode: v.ipset, autostart_service: v.service, service_mode: v.service }); });
+    if (old.engine !== v.engine) await loadStrategies();
     if (old.service !== v.service) {
       if (v.service) {
         try { await post('/api/zapret/install-service?strategy=' + encodeURIComponent(v.strategy)); }
@@ -1628,7 +1663,7 @@ const SAVE = {
     if (S.z === 'on' && changed) {
       await restarting('z', async () => {
         // Параметры Game Filter вшиты в командную строку службы: её нужно переустановить.
-        if (svcInstalled() && filtersChanged) await post('/api/zapret/install-service?strategy=' + encodeURIComponent(v.strategy));
+        if (svcInstalled() && (filtersChanged || wsChanged)) await post('/api/zapret/install-service?strategy=' + encodeURIComponent(v.strategy));
         else { await post('/api/zapret/stop'); await post('/api/zapret/start?strategy=' + encodeURIComponent(v.strategy)); }
       });
       return 'Сохранено · Zapret перезапущен со стратегией ' + nm(v.strategy);
@@ -2150,7 +2185,8 @@ $$('button[aria-label]:not([title])').forEach(b => b.title = b.getAttribute('ari
 
 /* ================= старт ================= */
 async function loadStrategies() {
-  try { STRATS = await api('/api/zapret/strategies'); } catch (_) {}
+  try { CATALOG = await api('/api/zapret/strategies?catalog=1'); } catch (_) {}
+  STRATS = strategiesForEngine(appConfig?.zapret.engine_mode);
   SR.total = STRATS.length; renderLast(); fillOne(); syncMode();
 }
 async function loadTargets() {

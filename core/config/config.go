@@ -14,7 +14,7 @@ import (
 	"zapretify/core/logger"
 )
 
-const Version = "2.0.1"
+const Version = "2.0.2"
 const DefaultGithubRepo = "selfdestroyer/Zapretify"
 
 var (
@@ -95,6 +95,8 @@ type AppConfig struct {
 }
 
 type ZapretConfig struct {
+	EngineMode       string `json:"engine_mode"`
+	YouTubeWSMode    string `json:"youtube_ws_mode"`
 	Enabled          bool   `json:"enabled"`
 	Strategy         string `json:"strategy"`
 	GameFilterMode   string `json:"game_filter_mode"` // "disabled", "udp", "tcp", "all"
@@ -172,6 +174,16 @@ func (c *Config) Validate() error {
 	}
 
 	// GameFilterTCP and GameFilterUDP port ranges
+	switch c.Zapret.EngineMode {
+	case "", "zapret1", "zapret2", "combined":
+	default:
+		return fmt.Errorf("invalid zapret engine mode %q", c.Zapret.EngineMode)
+	}
+	switch c.Zapret.YouTubeWSMode {
+	case "", "disabled", "ws-disorder", "ws-disorder2", "ws-fake":
+	default:
+		return fmt.Errorf("invalid YouTube WS mode %q", c.Zapret.YouTubeWSMode)
+	}
 	if c.Zapret.GameFilterTCP != "" {
 		if err := ValidatePortRange(c.Zapret.GameFilterTCP); err != nil {
 			return fmt.Errorf("invalid GameFilterTCP: %w", err)
@@ -222,6 +234,8 @@ func DefaultConfig() *Config {
 			AutoUpdateAssets: true,
 		},
 		Zapret: ZapretConfig{
+			EngineMode:       "combined",
+			YouTubeWSMode:    "ws-disorder",
 			Enabled:          false,
 			Strategy:         "general",
 			GameFilterMode:   "disabled",

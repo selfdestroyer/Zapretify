@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"zapretify/core/config"
 	"zapretify/core/logger"
 	"zapretify/core/platform"
 )
@@ -96,25 +97,20 @@ func InstallService(
 		return fmt.Errorf("стратегия не найдена: %s", strategyID)
 	}
 
-	if strat.UsesZapret2() {
-		return ErrZapret2Service
-	}
-
 	// 1. Ensure all user list files exist
 	if err := EnsureUserLists(listsDir); err != nil {
 		return fmt.Errorf("ошибка создания файлов списков: %v", err)
 	}
 
-	// 2. Terminate previous stuck instances of OUR winws.exe only (never other tools' processes)
-	platform.KillImageInDir("winws.exe", binDir)
+	if err := StopService(binDir); err != nil {
+		return err
+	}
 
 	// 3. Enable TCP timestamps
 	_ = platform.RunHidden("netsh", "interface", "tcp", "set", "global", "timestamps=enabled")
 
 	// 4. Construct ImagePath command line
-	rawArgs := buildProcessedRawArgs(strat.RawArgs, binDir, listsDir, gameFilterMode, gameTCPRange, gameUDPRange)
-	winwsExe := filepath.Join(binDir, "winws.exe")
-	binaryPath := fmt.Sprintf(`"%s" %s`, winwsExe, rawArgs)
+	binaryPath := serviceCommand(*strat, binDir, listsDir, gameFilterMode, gameTCPRange, gameUDPRange, config.Get().Clone().Zapret.YouTubeWSMode)
 
 	hSCM, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_ALL_ACCESS)
 	if err != nil {
@@ -124,16 +120,14 @@ func InstallService(
 
 	serviceNamePtr, _ := windows.UTF16PtrFromString(ServiceName)
 	displayNamePtr, _ := windows.UTF16PtrFromString(DisplayName)
-	binaryPathPtr, _ := windows.UTF16PtrFromString(binaryPath)
+	binaryPathPtr, err := windows.UTF16PtrFromString(binaryPath)
+	if err != nil {
+		return fmt.Errorf("некорректная команда запуска службы: %w", err)
+	}
 
 	// Check if service already exists to avoid DELETE_PENDING errors
 	hService, openErr := windows.OpenService(hSCM, serviceNamePtr, windows.SERVICE_ALL_ACCESS)
 	if openErr == nil {
-		// Stop if running
-		var status windows.SERVICE_STATUS
-		_ = windows.ControlService(hService, windows.SERVICE_CONTROL_STOP, &status)
-		time.Sleep(150 * time.Millisecond)
-
 		// Update service configuration in place
 		err = windows.ChangeServiceConfig(
 			hService,
@@ -175,7 +169,7 @@ func InstallService(
 		k.Close()
 	}
 
-	// 5. Start service
+	logger.Log("[Zapret] Запуск службы со стратегией %s", strat.Name)
 	err = windows.StartService(hService, 0, nil)
 	if err != nil && err != windows.ERROR_SERVICE_ALREADY_RUNNING {
 		return fmt.Errorf("служба создана, но запуск не удался: %v", err)
@@ -190,17 +184,19 @@ func InstallService(
 				return nil
 			}
 			if status.CurrentState == windows.SERVICE_STOPPED {
-				return fmt.Errorf("служба зарегистрирована, но процесс winws.exe аварийно остановился (ExitCode: %d, Win32: %d). Проверьте файлы в bin/ и lists/",
+				return fmt.Errorf("служба зарегистрирована, но процесс движка аварийно остановился (ExitCode: %d, Win32: %d). Проверьте файлы в bin/ и lists/",
 					status.ServiceSpecificExitCode, status.Win32ExitCode)
 			}
 		}
 	}
 
-	return nil
+	return fmt.Errorf("служба Zapret не перешла в состояние RUNNING")
 }
 
 func RemoveService(binDir string) error {
-	platform.KillImageInDir("winws.exe", binDir)
+	if err := StopService(binDir); err != nil {
+		return err
+	}
 
 	hSCM, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_ALL_ACCESS)
 	if err == nil {
@@ -262,28 +258,67 @@ func StartService(binDir string) error {
 	return nil
 }
 
-// StopService stops the "zapret" Windows service and the winws.exe it launched.
-// winws.exe is not a real service executable and does not answer service control requests,
-// so after asking SCM to stop the service we terminate the winws.exe processes located in binDir.
-// Processes of the same name started from other folders (other tools) are never touched.
+func serviceCommand(strategy Strategy, binDir, listsDir, gameMode, tcp, udp, youtubeWS string) string {
+	if !strategy.UsesZapret2() {
+		raw := buildProcessedRawArgs(strategy.RawArgs, binDir, listsDir, gameMode, tcp, udp)
+		return fmt.Sprintf(`"%s" %s`, filepath.Join(binDir, "winws.exe"), raw)
+	}
+	exe, _, args := strategy.processCommand(binDir, listsDir, gameMode, tcp, udp, youtubeWS)
+	return windows.ComposeCommandLine(append([]string{exe}, args...))
+}
+
+func ServiceSettingsMatch(id, binDir, listsDir string, cfg config.ZapretConfig) bool {
+	strategy, ok := GetRegistry().Find(id)
+	if !ok {
+		return false
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `System\CurrentControlSet\Services\`+ServiceName, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	current, _, err := key.GetStringValue("ImagePath")
+	return err == nil && current == serviceCommand(*strategy, binDir, listsDir, cfg.GameFilterMode, cfg.GameFilterTCP, cfg.GameFilterUDP, cfg.YouTubeWSMode)
+}
+
 func StopService(binDir string) error {
 	hSCM, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
-	if err == nil {
-		serviceNamePtr, _ := windows.UTF16PtrFromString(ServiceName)
-		hService, err := windows.OpenService(hSCM, serviceNamePtr, windows.SERVICE_STOP|windows.SERVICE_QUERY_STATUS)
-		if err == nil {
-			var status windows.SERVICE_STATUS
-			if err := windows.QueryServiceStatus(hService, &status); err == nil && status.CurrentState != windows.SERVICE_STOPPED {
-				_ = windows.ControlService(hService, windows.SERVICE_CONTROL_STOP, &status)
-			}
-			windows.CloseServiceHandle(hService)
+	if err != nil {
+		return fmt.Errorf("диспетчер служб: %w", err)
+	}
+	defer windows.CloseServiceHandle(hSCM)
+
+	name, _ := windows.UTF16PtrFromString(ServiceName)
+	service, err := windows.OpenService(hSCM, name, windows.SERVICE_STOP|windows.SERVICE_QUERY_STATUS)
+	if err != nil && err != windows.ERROR_SERVICE_DOES_NOT_EXIST {
+		return fmt.Errorf("не удалось открыть службу Zapret: %w", err)
+	}
+	if service != 0 {
+		defer windows.CloseServiceHandle(service)
+		var status windows.SERVICE_STATUS
+		if err := windows.QueryServiceStatus(service, &status); err != nil {
+			return err
 		}
-		windows.CloseServiceHandle(hSCM)
+		if status.CurrentState != windows.SERVICE_STOPPED && status.CurrentState != windows.SERVICE_STOP_PENDING {
+			_ = windows.ControlService(service, windows.SERVICE_CONTROL_STOP, &status)
+		}
 	}
 
-	if n := platform.KillImageInDir("winws.exe", binDir); n > 0 {
-		logger.Log("[Zapret] Завершено процессов winws.exe из %s: %d", binDir, n)
+	platform.KillImageInDir("winws.exe", binDir)
+	platform.KillImageInDir("winws2.exe", filepath.Join(zapret2Dir(binDir), "bin"))
+
+	if service != 0 {
+		for i := 0; i < 20; i++ {
+			var status windows.SERVICE_STATUS
+			if err := windows.QueryServiceStatus(service, &status); err != nil {
+				return err
+			}
+			if status.CurrentState == windows.SERVICE_STOPPED {
+				return nil
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		return fmt.Errorf("служба Zapret не остановилась")
 	}
-	time.Sleep(200 * time.Millisecond)
 	return nil
 }

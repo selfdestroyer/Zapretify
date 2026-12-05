@@ -180,7 +180,7 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 				return
 			}
 
-			if cfgCopy.Zapret.Strategy != "" && !app.IsValidStrategy(cfgCopy.Zapret.Strategy) {
+			if cfgCopy.Zapret.Strategy != "" && !app.isStrategyForEngine(cfgCopy.Zapret.Strategy, cfgCopy.Zapret.EngineMode) {
 				badRequest(w, "Invalid zapret strategy ID: strategy not found in registry")
 				return
 			}
@@ -203,7 +203,11 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 		if !requireGet(w, r) {
 			return
 		}
-		writeJSON(w, app.GetStrategies())
+		mode := app.GetConfig().Zapret.EngineMode
+		if r.URL.Query().Get("catalog") == "1" {
+			mode = "combined"
+		}
+		writeJSON(w, app.GetStrategies(mode))
 	})
 
 	mux.HandleFunc("/api/zapret/start", func(w http.ResponseWriter, r *http.Request) {
