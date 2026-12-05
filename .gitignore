@@ -42,3 +42,9 @@ config.json.bad
 /build/
 *.app
 *.dmg
+
+# Versioned Windows zapret2 runtime
+!bin/zapret2/*/bin/*.exe
+!bin/zapret2/*/bin/*.dll
+!bin/zapret2/*/bin/*.sys
+!bin/zapret2/*/bin/*.bin
