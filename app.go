@@ -229,6 +229,8 @@ func (a *App) IsZapretRunning() bool {
 	return svcState == "RUNNING" || procRunning
 }
 
+var errZapretStrategyRequired = errors.New("сначала подберите или выберите стратегию Zapret")
+
 func (a *App) StartZapret(strategyID string) error {
 	if a.isBenchmarkRunning() {
 		return fmt.Errorf("идёт тестирование стратегий — дождитесь его завершения")
@@ -237,14 +239,9 @@ func (a *App) StartZapret(strategyID string) error {
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
-		// A stale/unknown strategy ID in config.json must not prevent starting.
-		if a.registry != nil {
-			if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
-				if choices := a.GetStrategies(cfg.Zapret.EngineMode); len(choices) > 0 {
-					strategyID = choices[0].ID
-				}
-			}
-		}
+	}
+	if strategyID == "" {
+		return errZapretStrategyRequired
 	}
 
 	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
@@ -407,6 +404,9 @@ func (a *App) InstallZapretService(strategyID string) error {
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
+	}
+	if strategyID == "" {
+		return errZapretStrategyRequired
 	}
 	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
 		return fmt.Errorf("стратегия недоступна для выбранного ядра: %s", strategyID)
