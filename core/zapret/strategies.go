@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
 	"zapretify/core/config"
+	"zapretify/core/logger"
 )
 
 type Strategy struct {
@@ -60,6 +62,14 @@ func (r *StrategyRegistry) Load() error {
 	}
 	r.Version = fileData.Version
 	r.Strategies = fileData.Strategies
+	if runtime.GOOS == "windows" {
+		strategies, err := loadZapret2Strategies(filepath.Join(config.AppDir(), "bin"))
+		if err == nil {
+			r.Strategies = append(r.Strategies, strategies...)
+		} else if !os.IsNotExist(err) {
+			logger.Log("[Zapret] Каталог Zapret 2 не загружен: %v", err)
+		}
+	}
 	return nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"net"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -77,7 +78,7 @@ func TestServerLifecycle(t *testing.T) {
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
 
-	err = s.Start("127.0.0.1", port, secret, false, false, nil, nil, false)
+	err = s.Start("127.0.0.1", port, secret, false, false, nil, nil, false, "wss")
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -150,7 +151,7 @@ func TestStopClosesActiveConnections(t *testing.T) {
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
 
-	err = s.Start("127.0.0.1", port, secret, false, false, nil, nil, false)
+	err = s.Start("127.0.0.1", port, secret, false, false, nil, nil, false, "wss")
 	if err != nil {
 		t.Fatalf("failed to start server: %v", err)
 	}
@@ -209,5 +210,35 @@ func TestCFProxyBlocked(t *testing.T) {
 	atomic.StoreInt64(&cfFailStreak, 0)
 	if CFProxyBlocked() {
 		t.Fatal("still blocked after a success")
+	}
+}
+
+func TestRapidRestartClosesPendingHandshakes(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	s := &Server{}
+	defer s.Stop()
+	const secret = "11223344556677889900aabbccddeeff"
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	for i := 0; i < 10; i++ {
+		if err := s.Start("127.0.0.1", port, secret, false, false, nil, nil, false, "wss"); err != nil {
+			t.Fatal(err)
+		}
+		conn, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Stop(); err != nil {
+			_ = conn.Close()
+			t.Fatal(err)
+		}
+		_ = conn.Close()
+		if count := ActiveConnections(); count != 0 {
+			t.Fatalf("proxy restarted with %d active connections", count)
+		}
 	}
 }

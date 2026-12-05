@@ -1,17 +1,12 @@
 package tgproxy
 
-import (
-	"strings"
-)
+import "strings"
 
-func defaultCFProxyDomains() []string {
-	out := make([]string, 0, len(cfProxyDefaultDomainPool))
-	for _, domain := range cfProxyDefaultDomainPool {
-		if normalized := normalizeCFProxyDomain(domain); normalized != "" {
-			out = appendUniqueDomains(out, normalized)
-		}
-	}
-	return out
+const defaultCFProxyDomain = "pclead.co.uk"
+
+// CloudflareDomains returns the built-in route and the user's configured alternatives.
+func CloudflareDomains(configured []string) []string {
+	return appendUniqueDomains([]string{defaultCFProxyDomain}, configured...)
 }
 
 func normalizeCFProxyDomain(raw string) string {

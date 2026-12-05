@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -238,17 +238,22 @@ func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duratio
 	reader := bufio.NewReader(tlsConn)
 	statusLine, err := reader.ReadString('\n')
 	if err != nil {
-		// Рукопожатие TLS прошло успешно, соединение завершено сервером штатно
-		res.Success = true
-		res.DPIStatus = "pass"
-		res.DPIMessage = "DPI обойден успешно ✓"
-		res.Code = 200
+		res.DPIStatus = "error"
+		res.DPIMessage = "Соединение прервалось до HTTP-ответа"
+		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+			res.DPIStatus = "blocked_timeout"
+			res.DPIMessage = "Таймаут ожидания HTTP-ответа после TLS"
+		}
 		return res
 	}
 
 	var proto string
 	var code int
-	_, _ = fmt.Sscanf(statusLine, "%s %d", &proto, &code)
+	if n, _ := fmt.Sscanf(statusLine, "%s %d", &proto, &code); n != 2 || !strings.HasPrefix(proto, "HTTP/") || code < 100 || code > 599 {
+		res.DPIStatus = "error"
+		res.DPIMessage = "Некорректный HTTP-ответ после TLS"
+		return res
+	}
 	res.Code = code
 
 	// Проверка заголовка Location на предмет редиректа на страницу блокировки РКН
@@ -338,36 +343,42 @@ func BenchmarkCurrentStrategy(strategyID string, strategyName string, method str
 }
 
 type StrategyScore struct {
-	StrategyID    string         `json:"strategy_id"`
-	StrategyName  string         `json:"strategy_name"`
-	Description   string         `json:"description"`
-	SuccessCount  int            `json:"success_count"`
-	PassedTargets int            `json:"passed_targets"`
-	TotalCount    int            `json:"total_count"`
-	TotalTargets  int            `json:"total_targets"`
-	AvgLatencyMs  float64        `json:"avg_latency_ms"`
-	Passed        bool           `json:"passed"`
-	StartFailed   bool           `json:"start_failed"` // winws.exe не запустился с этой стратегией
-	Results       []TargetResult `json:"results"`
-	Rank          int            `json:"rank"`
+	StrategyID    string              `json:"strategy_id"`
+	StrategyName  string              `json:"strategy_name"`
+	Description   string              `json:"description"`
+	SuccessCount  int                 `json:"success_count"`
+	PassedTargets int                 `json:"passed_targets"`
+	TotalCount    int                 `json:"total_count"`
+	TotalTargets  int                 `json:"total_targets"`
+	AvgLatencyMs  float64             `json:"avg_latency_ms"`
+	Passed        bool                `json:"passed"`
+	StartFailed   bool                `json:"start_failed"` // winws.exe не запустился с этой стратегией
+	Results       []TargetResult      `json:"results"`
+	Rank          int                 `json:"rank"`
+	Runs          int                 `json:"runs,omitempty"`
+	Reliability   float64             `json:"reliability,omitempty"`
+	BreaksControl bool                `json:"breaks_control,omitempty"`
+	YouTube       *YouTubeMeasurement `json:"youtube,omitempty"`
 }
 
 type AutoBenchmarkStatus struct {
-	Running          bool            `json:"running"`
-	IsRunning        bool            `json:"is_running"`
-	CurrentIndex     int             `json:"current_index"`
-	TestedCount      int             `json:"tested_count"`
-	TotalStrategies  int             `json:"total_strategies"`
-	TotalCount       int             `json:"total_count"`
-	CurrentStrategy  string          `json:"current_strategy"`
-	BestStrategyID   string          `json:"best_strategy_id"`
-	BestStrategyName string          `json:"best_strategy_name"`
-	Method           string          `json:"method"`
-	TargetGroup      string          `json:"target_group"`
-	Leaderboard      []StrategyScore `json:"leaderboard"`
-	Results          []StrategyScore `json:"results"`
-	Stopped          bool            `json:"stopped"` // подбор остановлен пользователем до конца списка
-	Error            string          `json:"error,omitempty"`
+	Running          bool                `json:"running"`
+	IsRunning        bool                `json:"is_running"`
+	CurrentIndex     int                 `json:"current_index"`
+	TestedCount      int                 `json:"tested_count"`
+	TotalStrategies  int                 `json:"total_strategies"`
+	TotalCount       int                 `json:"total_count"`
+	CurrentStrategy  string              `json:"current_strategy"`
+	BestStrategyID   string              `json:"best_strategy_id"`
+	BestStrategyName string              `json:"best_strategy_name"`
+	Method           string              `json:"method"`
+	TargetGroup      string              `json:"target_group"`
+	Leaderboard      []StrategyScore     `json:"leaderboard"`
+	Results          []StrategyScore     `json:"results"`
+	Baseline         []TargetResult      `json:"baseline,omitempty"`
+	YouTubeBaseline  *YouTubeMeasurement `json:"youtube_baseline,omitempty"`
+	Stopped          bool                `json:"stopped"` // подбор остановлен пользователем до конца списка
+	Error            string              `json:"error,omitempty"`
 }
 
 var (
@@ -487,6 +498,20 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 	sb.WriteString(fmt.Sprintf("Метод проверки:        %s\n", formatMethod(st.Method)))
 	sb.WriteString(fmt.Sprintf("Тестовые адреса:       %s\n", formatTargetGroup(st.TargetGroup)))
 	sb.WriteString("\n")
+	if len(st.Baseline) > 0 {
+		sb.WriteString("БЕЗ ОБХОДА:\n")
+		for _, target := range st.Baseline {
+			result := "нет ответа"
+			if target.Success {
+				result = "доступен"
+			}
+			sb.WriteString(fmt.Sprintf("- %s: %s\n", target.Name, result))
+		}
+		if st.YouTubeBaseline != nil {
+			sb.WriteString("- " + st.YouTubeBaseline.reportLine() + "\n")
+		}
+		sb.WriteString("\n")
+	}
 
 	if st.BestStrategyID != "" {
 		sb.WriteString("РЕКОМЕНДОВАННАЯ СТРАТЕГИЯ:\n")
@@ -494,6 +519,9 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 		sb.WriteString(fmt.Sprintf("- Название стратегии:  %s\n", st.BestStrategyName))
 		if len(st.Leaderboard) > 0 {
 			best := st.Leaderboard[0]
+			if best.Runs > 0 {
+				sb.WriteString(fmt.Sprintf("- Прогонов:             %d\n", best.Runs))
+			}
 			pct := 0
 			if best.TotalTargets > 0 {
 				pct = (best.PassedTargets * 100) / best.TotalTargets
@@ -532,6 +560,9 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 			rankStr = "#1 [WIN]"
 		}
 		sb.WriteString(fmt.Sprintf("%-5s | %-24s | %-14s | %-10s | %s\n", rankStr, item.StrategyID, passStr, pingStr, item.StrategyName))
+		if item.YouTube != nil {
+			sb.WriteString("        " + item.YouTube.reportLine() + "\n")
+		}
 	}
 	sb.WriteString("\n")
 
@@ -562,14 +593,14 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 }
 
 // StartAutoBenchmark tests every strategy one after another in the background.
-// runner/registry are the engine and registry owned by the application; onFinish (optional) is called after
-// the benchmark has ended (normally or by cancellation) and winws.exe has been stopped.
-func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, listsDir, gameFilterMode, gameTCP, gameUDP, method, targetGroup, appDir string, onFinish func()) error {
+// The application passes the strategies allowed by the selected engine mode.
+// onFinish runs after testing ends and its last engine process has stopped.
+func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, gameFilterMode, gameTCP, gameUDP, method, targetGroup, appDir string, extraChecks func(context.Context) []TargetResult, video *VideoBenchmark, onFinish func()) error {
 	if runner == nil {
 		runner = GetRunner()
 	}
-	if registry == nil {
-		registry = GetRegistry()
+	if len(strategies) == 0 {
+		return fmt.Errorf("нет стратегий для выбранного ядра")
 	}
 	autoBenchMu.Lock()
 	if autoBenchStatus.Running {
@@ -588,10 +619,12 @@ func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, lists
 
 	// Обязательно останавливаем активный zapret перед авто-бенчмарком
 	_ = runner.Stop()
-	_ = StopService(binDir)
+	if err := StopService(binDir); err != nil {
+		autoBenchMu.Unlock()
+		return err
+	}
 	time.Sleep(300 * time.Millisecond)
 
-	strategies := registry.List()
 	logger.Log("[AutoBenchmark] Загружено %d стратегий Flowseal для тестирования", len(strategies))
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -613,12 +646,10 @@ func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, lists
 
 	go func() {
 		defer func() {
-			autoBenchMu.Lock()
-			autoBenchStatus.Running = false
-			autoBenchStatus.IsRunning = false
-			autoBenchCancel = nil
+			cancel()
+			autoBenchMu.RLock()
 			currentStatus := autoBenchStatus
-			autoBenchMu.Unlock()
+			autoBenchMu.RUnlock()
 			_ = runner.Stop()
 			_ = StopService(binDir)
 
@@ -639,6 +670,12 @@ func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, lists
 			if onFinish != nil {
 				onFinish()
 			}
+
+			autoBenchMu.Lock()
+			autoBenchStatus.Running = false
+			autoBenchStatus.IsRunning = false
+			autoBenchCancel = nil
+			autoBenchMu.Unlock()
 		}()
 
 		consecutiveStartFailures := 0
@@ -647,6 +684,56 @@ func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, lists
 
 		var scores []StrategyScore
 		testTargets := GetTargetsByGroup(targetGroup)
+		advanced := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+		hasControl := false
+		for _, t := range testTargets {
+			hasControl = hasControl || t.Category == "baseline"
+		}
+		if advanced && !hasControl {
+			for _, t := range AllTargets {
+				if t.Category == "baseline" {
+					testTargets = append(testTargets, t)
+				}
+			}
+		}
+
+		measure := func() []TargetResult {
+			extra := make(chan []TargetResult, 1)
+			if advanced && extraChecks != nil && targetGroup != "blockcheck" {
+				go func() { extra <- extraChecks(ctx) }()
+			} else {
+				extra <- nil
+			}
+			return append(CheckAllTargets(testTargets, method, 2000*time.Millisecond), <-extra...)
+		}
+
+		var baseline []TargetResult
+		videoChecks := make(map[string][]YouTubeMeasurement)
+		measureVideo := func() <-chan YouTubeMeasurement {
+			check := make(chan YouTubeMeasurement, 1)
+			go func() { check <- video.Check(ctx) }()
+			return check
+		}
+		runs := make(map[string][][]TargetResult)
+		if advanced {
+			autoBenchMu.Lock()
+			autoBenchStatus.CurrentStrategy = "Проверка без обхода"
+			autoBenchMu.Unlock()
+			var videoResult <-chan YouTubeMeasurement
+			if video != nil {
+				videoResult = measureVideo()
+			}
+			baseline = measure()
+			var videoBaseline *YouTubeMeasurement
+			if videoResult != nil {
+				result := <-videoResult
+				videoBaseline = &result
+			}
+			autoBenchMu.Lock()
+			autoBenchStatus.Baseline = baseline
+			autoBenchStatus.YouTubeBaseline = videoBaseline
+			autoBenchMu.Unlock()
+		}
 
 	strategyLoop:
 		for i, strat := range strategies {
@@ -690,7 +777,7 @@ func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, lists
 				consecutiveStartFailures = 0
 				anyStarted = true
 				// Выполняем проверку целей
-				targets = CheckAllTargets(testTargets, method, 2000*time.Millisecond)
+				targets = measure()
 				_ = runner.Stop()
 			}
 
@@ -723,27 +810,72 @@ func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, lists
 				StartFailed:   startFailed,
 				Results:       targets,
 			}
+			if advanced && !startFailed {
+				runs[strat.ID] = [][]TargetResult{targets}
+				score = summarizeBenchmarkRuns(score, runs[strat.ID], baseline)
+			}
 			scores = append(scores, score)
 
+			live := append([]StrategyScore(nil), scores...)
+			if advanced {
+				sortBenchmarkScores(live, true)
+			}
 			autoBenchMu.Lock()
-			autoBenchStatus.Leaderboard = append([]StrategyScore{}, scores...)
-			autoBenchStatus.Results = append([]StrategyScore{}, scores...)
+			autoBenchStatus.Leaderboard = live
+			autoBenchStatus.Results = live
 			autoBenchMu.Unlock()
 
 			time.Sleep(150 * time.Millisecond)
 		}
 
-		// Сортировка таблицы лидеров: наибольшее количество успешных целей, затем наименьшая задержка
-		sort.SliceStable(scores, func(i, j int) bool {
-			if scores[i].SuccessCount != scores[j].SuccessCount {
-				return scores[i].SuccessCount > scores[j].SuccessCount
+		sortBenchmarkScores(scores, advanced)
+		if advanced && !stopped && ctx.Err() == nil {
+			finalists := 0
+			for finalists < len(scores) && finalists < benchmarkRetestCount && scores[finalists].SuccessCount > 0 && !scores[finalists].StartFailed {
+				finalists++
 			}
-			return scores[i].AvgLatencyMs < scores[j].AvgLatencyMs
-		})
-
-		for idx := range scores {
-			scores[idx].Rank = idx + 1
+			for pass := 0; pass < benchmarkExtraRuns && ctx.Err() == nil; pass++ {
+				for i := 0; i < finalists && ctx.Err() == nil; i++ {
+					score := scores[i]
+					autoBenchMu.Lock()
+					autoBenchStatus.CurrentStrategy = "Повторная проверка: " + score.StrategyName
+					autoBenchMu.Unlock()
+					var checked []TargetResult
+					if err := runner.Start(score.StrategyID, binDir, listsDir, gameFilterMode, gameTCP, gameUDP); err == nil {
+						var videoResult <-chan YouTubeMeasurement
+						if video != nil {
+							videoResult = measureVideo()
+						}
+						checked = measure()
+						if videoResult != nil {
+							videoChecks[score.StrategyID] = append(videoChecks[score.StrategyID], <-videoResult)
+							score.YouTube = combineYouTubeMeasurements(videoChecks[score.StrategyID])
+						}
+						_ = runner.Stop()
+					} else {
+						checked = append([]TargetResult(nil), runs[score.StrategyID][0]...)
+						for j := range checked {
+							checked[j].Success = false
+							checked[j].LatencyMs = -1
+							checked[j].DPIStatus = "error"
+						}
+					}
+					if ctx.Err() == nil {
+						runs[score.StrategyID] = append(runs[score.StrategyID], checked)
+						scores[i] = summarizeBenchmarkRuns(score, runs[score.StrategyID], baseline)
+					}
+				}
+			}
+			if ctx.Err() == nil {
+				sortBenchmarkScores(scores[:finalists], true)
+				for i := range scores {
+					scores[i].Rank = i + 1
+				}
+			} else {
+				sortBenchmarkScores(scores, true)
+			}
 		}
+		stopped = stopped || ctx.Err() != nil
 
 		// Отчёт и последний результат сохраняет defer выше: он срабатывает и при остановке.
 		autoBenchMu.Lock()

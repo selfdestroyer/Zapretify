@@ -2,6 +2,7 @@ package updater
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,6 +65,9 @@ func PrepareAssetsBackup(listsDir, appDir string) (string, error) {
 	if err := os.RemoveAll(staging); err != nil {
 		return "", err
 	}
+	if err := os.Mkdir(staging, 0755); err != nil {
+		return "", err
+	}
 	info := AssetsBackupInfo{SavedAt: time.Now(), Version: strategiesVersion(filepath.Join(appDir, "strategies.json"))}
 	for rel, src := range assetPaths(listsDir, appDir) {
 		data, err := os.ReadFile(src)
@@ -97,10 +101,29 @@ func PrepareAssetsBackup(listsDir, appDir string) (string, error) {
 // CommitAssetsBackup makes the staging folder the saved snapshot, replacing the previous one.
 func CommitAssetsBackup(appDir, staging string) error {
 	final := filepath.Join(appDir, assetsBackupDir)
-	if err := os.RemoveAll(final); err != nil {
+	previous, err := os.MkdirTemp(appDir, ".assets-backup-")
+	if err != nil {
 		return err
 	}
-	return os.Rename(staging, final)
+	removePrevious := true
+	defer func() {
+		if removePrevious {
+			_ = os.RemoveAll(previous)
+		}
+	}()
+	old := filepath.Join(previous, "snapshot")
+	if err := os.Rename(final, old); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Rename(staging, final); err != nil {
+		if _, statErr := os.Stat(old); statErr == nil {
+			restoreErr := os.Rename(old, final)
+			removePrevious = restoreErr == nil
+			err = errors.Join(err, restoreErr)
+		}
+		return err
+	}
+	return nil
 }
 
 // DiscardAssetsBackup removes an unused staging folder.
@@ -156,14 +179,9 @@ func RestoreAssetsBackup(listsDir, appDir string) (AssetsBackupInfo, error) {
 	if err != nil {
 		return saved, fmt.Errorf("не удалось сохранить текущие базы: %w", err)
 	}
-	for _, rel := range saved.Files {
-		if err := writeFileAtomic(live[rel], contents[rel], 0644); err != nil {
-			DiscardAssetsBackup(staging)
-			return saved, fmt.Errorf("%s: %w", rel, err)
-		}
-	}
-	if err := CommitAssetsBackup(appDir, staging); err != nil {
-		return saved, fmt.Errorf("базы восстановлены, но текущая версия не сохранена: %w", err)
+	defer DiscardAssetsBackup(staging)
+	if err := applyAssetFiles(live, contents, staging, func() error { return CommitAssetsBackup(appDir, staging) }); err != nil {
+		return saved, err
 	}
 	return saved, nil
 }

@@ -98,6 +98,9 @@ func CheckAppUpdate(_ string) (*UpdateCheckResult, error) {
 
 	endpoint := fmt.Sprintf("https://api.github.com/repos/%s/releases", repo)
 	client := &http.Client{}
+	if runtime.GOOS == "windows" {
+		return checkWindowsUpdate(ctx, client, endpoint, repo, CurrentVersion)
+	}
 	if runtime.GOOS == "darwin" {
 		return checkMacUpdate(ctx, client, endpoint, repo, CurrentVersion, runtime.GOARCH)
 	}
