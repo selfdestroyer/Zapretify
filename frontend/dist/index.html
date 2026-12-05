@@ -1548,7 +1548,7 @@ function syncControls() {
     const best = $('[data-best]', b);
     if (best) best.disabled = !choices.some(s => s.id === LAST?.strategy_id);
     const ws = $('[data-k="ws"]', b);
-    if (ws) ws.closest('.row').hidden = D.vals.engine === 'zapret1';
+    if (ws) ws.closest('.row').hidden = !D.vals.strategy?.startsWith('zapret2/');
   }
   for (const k of Object.keys(D.vals)) {
     const el = $('[data-k="' + k + '"]', b); if (!el) continue; const v = D.vals[k];
