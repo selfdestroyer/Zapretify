@@ -1,34 +1,12 @@
 package tgproxy
 
-import (
-	"bufio"
-	"io"
-	"os"
-	"path/filepath"
-	"strings"
+import "strings"
 
-	"zapretify/core/config"
-)
+const defaultCFProxyDomain = "pclead.co.uk"
 
-const localCloudflareRoutesFile = "telegram-routes.local.txt"
-
-// CloudflareDomains combines configured domains with the optional local route file.
-func CloudflareDomains(appDir string, configured []string) []string {
-	domains := appendUniqueDomains(nil, configured...)
-	file, err := os.Open(filepath.Join(appDir, localCloudflareRoutesFile))
-	if err != nil {
-		return domains
-	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(io.LimitReader(file, 64*1024))
-	for scanner.Scan() {
-		domain := normalizeCFProxyDomain(scanner.Text())
-		if config.ValidateDomain(domain) == nil {
-			domains = appendUniqueDomains(domains, domain)
-		}
-	}
-	return domains
+// CloudflareDomains returns the built-in route and the user's configured alternatives.
+func CloudflareDomains(configured []string) []string {
+	return appendUniqueDomains([]string{defaultCFProxyDomain}, configured...)
 }
 
 func normalizeCFProxyDomain(raw string) string {
