@@ -109,17 +109,10 @@ func (a *App) startup(ctx context.Context) {
 	zapret.CleanupOrphans(a.binDir)
 	a.recoverEngineBundle()
 
-	// Autostart services ONLY if explicitly configured by user
 	cfg := a.cfg.Clone()
-	if cfg.TGProxy.Autostart {
-		if err := a.StartTGProxy(); err != nil {
-			logger.Log("[App] Автозапуск Telegram прокси не удался: %v", err)
-		}
-	}
-	if cfg.Zapret.AutostartService && cfg.Zapret.ServiceMode {
-		if err := a.StartZapret(cfg.Zapret.Strategy); err != nil {
-			logger.Log("[App] Автозапуск Zapret не удался: %v", err)
-		}
+	startZapret, startTelegram := startupComponents(cfg, runtime.GOOS)
+	if err := a.startProtectionComponents(cfg, startZapret, startTelegram); err != nil {
+		logger.Log("[App] Автозапуск компонентов: %v", err)
 	}
 
 	// The real autostart registration (scheduled task / Run key) may have been created by the

@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+
+	"zapretify/core/config"
 )
 
 // SwitchProtection applies the same saved choices from the window and the tray.
@@ -40,13 +42,24 @@ func (a *App) SwitchProtection(action string) error {
 		}
 	}
 
+	return a.startProtectionComponents(cfg, cfg.App.LaunchZapret, cfg.App.LaunchTelegram)
+}
+
+func startupComponents(cfg *config.Config, goos string) (zapret, telegram bool) {
+	if goos == "windows" && cfg.App.StartMinimized {
+		return cfg.App.LaunchZapret, cfg.App.LaunchTelegram
+	}
+	return cfg.Zapret.AutostartService && cfg.Zapret.ServiceMode, cfg.TGProxy.Autostart
+}
+
+func (a *App) startProtectionComponents(cfg *config.Config, zapret, telegram bool) error {
 	var startErrors []error
-	if cfg.App.LaunchZapret && !a.IsZapretRunning() {
+	if zapret && !a.IsZapretRunning() {
 		if err := a.StartZapret(cfg.Zapret.Strategy); err != nil {
 			startErrors = append(startErrors, fmt.Errorf("Zapret: %w", err))
 		}
 	}
-	if cfg.App.LaunchTelegram && !a.GetTGProxyStatus() {
+	if telegram && !a.GetTGProxyStatus() {
 		if err := a.StartTGProxy(); err != nil {
 			startErrors = append(startErrors, fmt.Errorf("Telegram: %w", err))
 		}
