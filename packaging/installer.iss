@@ -1,6 +1,6 @@
 ; Inno Setup Script for Zapretify
 #define MyAppName "Zapretify"
-#define MyAppVersion "2.1.2"
+#define MyAppVersion "2.1.3"
 #define MyAppPublisher "selfdestroyer"
 #define MyAppURL "https://github.com/selfdestroyer/Zapretify"
 #define MyAppExeName "Zapretify.exe"

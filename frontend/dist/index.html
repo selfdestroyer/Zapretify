@@ -115,12 +115,13 @@ html:not(.mac) #card-t:hover > .chip .ico{transform:translate(-.6px,.6px) scale(
 html:not(.mac) #scr-main .ctl{gap:2px;flex-shrink:0}
 html:not(.mac) #scr-main .ib.gear{opacity:1}
 html:not(.mac) #scr-main .sw{display:none}
-html:not(.mac) #scr-main .sub{gap:5px;min-width:0}
-html:not(.mac) #scr-main .sub .dot,html:not(.mac) #scr-main .sub .st{flex:none}
-html:not(.mac) #scr-main .sub em{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:0}
-html:not(.mac) #scr-main :is(#card-z,#card-t) .sub{display:grid;grid-template-columns:6px minmax(0,1fr);gap:0 5px;margin-top:1px;line-height:13px}
-html:not(.mac) #scr-main :is(#card-z,#card-t) .sub :is(em,.cferr){grid-column:2;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10.5px;line-height:12px}
-html:not(.mac) #scr-main :is(#card-z,#card-t) .sub :is(em,.cferr)::before{display:none}
+html:not(.mac) #scr-main .rowc .txt{display:flex;flex-direction:column;justify-content:center;gap:2px}
+html:not(.mac) #scr-main .sub{min-width:0;margin-top:0;gap:6px;line-height:14px}
+html:not(.mac) #scr-main .sub .dot{flex:none}
+html:not(.mac) #scr-main .sub .dot[data-s=error]{background:var(--red)}
+html:not(.mac) #scr-main .sub .cferr{font:inherit}
+html:not(.mac) #scr-main .sub .cferr b{margin:0}
+html:not(.mac) #scr-main .sub :is(em,.cferr span),html:not(.mac) #scr-main .sub .cferr::before{display:none}
 
 html:not(.mac) #scr-main .bottom-panel{display:flex;flex-direction:column;gap:8px;flex:none;margin-top:auto}
 .mac #scr-main .bottom-panel{display:contents}
@@ -1130,18 +1131,18 @@ function render() {
   if (!MAC()) setAttr(mb, 'title', $('#master-lbl').textContent);
   for (const k of ['z', 't']) {
     const st = S[k], card = $('#card-' + k), sw = $('#sw-' + k), sub = $('.sub', card), em = $('em', sub);
+    const cfError = k === 't' && st === 'on' && TGCF;
+    const label = $('.st', sub);
     setAttr(card, 'data-state', st === 'pending' ? 'on' : st);
-    setAttr($('.dot', sub), 'data-s', st === 'search' ? 'pending' : st);
-    setText($('.st', sub), st === 'search' ? (BENCH.mode === 'one' ? 'Проверка стратегии…' : 'Подбор · ' + BENCH.tested + ' из ' + BENCH.total) : st === 'pending' ? (T[k] === 'on' ? 'Запуск…' : 'Остановка…') : st === 'on' ? 'Работает' : 'Выключен');
-    em.hidden = st !== 'on' || (k === 't' && TGCF);
-    if (k === 't') $('#t-err').hidden = st !== 'on' || !TGCF;
-    if (k === 'z') {
-      const id = activeStrategy || (appConfig?.zapret.strategy || '');
-      const caption = !MAC() && id && !id.startsWith('zapret2/') ? 'Zapret 1 · ' + nm(id) : nm(id);
-      setText(em, caption);
-      em.title = caption;
+    setAttr($('.dot', sub), 'data-s', cfError && !MAC() ? 'error' : st === 'search' ? 'pending' : st);
+    label.hidden = cfError && !MAC();
+    setText(label, st === 'search' ? (BENCH.mode === 'one' ? 'Проверка стратегии…' : 'Подбор · ' + BENCH.tested + ' из ' + BENCH.total) : st === 'pending' ? (T[k] === 'on' ? 'Запуск…' : 'Остановка…') : st === 'on' ? 'Работает' : 'Выключен');
+    em.hidden = !MAC() || st !== 'on' || cfError;
+    if (k === 't') $('#t-err').hidden = !cfError;
+    if (MAC()) {
+      if (k === 'z') setText(em, nm(activeStrategy || appConfig?.zapret.strategy));
+      else if (appConfig) setText(em, (appConfig.tg_proxy.host || '127.0.0.1') + ':' + appConfig.tg_proxy.port);
     }
-    else if (appConfig) setText(em, (appConfig.tg_proxy.host || '127.0.0.1') + ':' + appConfig.tg_proxy.port);
     setAttr(sw, 'aria-checked', st === 'pending' ? T[k] === 'on' : st === 'on'); sw.classList.toggle('is-pending', st === 'pending'); sw.disabled = st === 'search';
   }
   $('#mini b').style.width = (BENCH.total ? BENCH.tested / BENCH.total * 100 : 0) + '%';
