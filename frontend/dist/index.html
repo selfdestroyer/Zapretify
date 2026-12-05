@@ -790,6 +790,10 @@ select.inp option{background:var(--card)}
             <div class="pblk"><label>Как проверять</label>
               <div class="seg2" id="seg-mt"><button data-v="all">Полный</button><button data-v="dpi">Только DPI</button><button data-v="https">Только HTTPS</button></div>
               <div class="hint" id="hint-mt"></div></div>
+            <div class="pblk windows-only" id="video-sample-field"><label for="video-sample">Ссылка на видеопоток YouTube (необязательно)</label>
+              <input class="inp" id="video-sample" type="password" maxlength="8192" autocomplete="off" spellcheck="false" placeholder="HTTPS-ссылка на /videoplayback">
+              <div class="hint">Для замера скорости, если YouTube не выдал тестовый поток автоматически.</div>
+            </div>
           </div></div>
           <div class="bottom" style="--i:4">
             <div class="note"><svg class="ico"><use href="#i-info"/></svg><span>На время проверки Zapret приостанавливается и потом включается сам. Telegram-прокси это не затрагивает.</span></div>
@@ -816,7 +820,7 @@ select.inp option{background:var(--card)}
             <div style="--i:0"><h2 id="d-title"></h2><p class="lead" id="d-lead"></p></div>
             <div class="win" id="win" style="--i:1">
               <div class="win-h"><svg class="ico"><use href="#i-star"/></svg><b id="w-name"></b><span class="win-m" id="w-m"></span></div>
-              <div class="cats" id="w-cats"></div>
+              <div class="cats" id="w-cats"></div><div class="hint" id="w-video" hidden></div>
               <div class="fails" id="w-fails"></div>
               <div class="cmp" id="w-cmp"></div>
             </div>
@@ -1254,13 +1258,14 @@ const PARAM_M = { all: 'Полный', dpi: 'Только DPI', https: 'Толь
 const TNAME = { all: 'Все', yt_discord: 'YouTube и Discord', blockcheck: 'Blockcheck' };
 const HINT_T = { all: 'YouTube, Discord, RuTracker, X, NTC Party, Cloudflare и эталон IANA', yt_discord: 'YouTube, Discord и проверка Cloudflare на Windows', blockcheck: 'RuTracker, NTC Party, X / Twitter, Cloudflare, IANA' };
 const HINT_M = { all: 'Блокировка DPI и задержка HTTPS. Рекомендуется', dpi: 'Ищет сброс соединения (RST) и потерю пакетов у ТСПУ', https: 'Замеряет задержку и код ответа сайта' };
-const SR = { mode: 'all', oneId: '', done: 0, total1: 0, phase: 'idle', total: 0, cur: '', scores: [], cfg: { targets: 'all', method: 'all' }, stopped: false, durs: [], best: null, baseline: [], tone: 'ok', one: null, err: '', timer: null, lastAt: 0 };
+const SR = { mode: 'all', oneId: '', done: 0, total1: 0, phase: 'idle', total: 0, cur: '', scores: [], cfg: { targets: 'all', method: 'all' }, stopped: false, durs: [], best: null, baseline: [], youtubeBaseline: null, tone: 'ok', one: null, err: '', timer: null, lastAt: 0 };
 const prog = () => SR.mode === 'one' ? [SR.done, SR.total1] : [SR.scores.length, SR.total];
 const tcount = g => TARGETS[g].length || { all: 13, yt_discord: 8, blockcheck: 5 }[g];
 
 function syncParams() {
   $$('#seg-tg button').forEach(b => { b.classList.toggle('on', b.dataset.v === SR.cfg.targets); b.textContent = TNAME[b.dataset.v] + ' · ' + tcount(b.dataset.v); });
   $$('#seg-mt button').forEach(b => b.classList.toggle('on', b.dataset.v === SR.cfg.method));
+  $('#video-sample-field').hidden = SR.cfg.targets === 'blockcheck' || SR.mode === 'one';
   setText($('#hint-tg'), HINT_T[SR.cfg.targets]); setText($('#hint-mt'), HINT_M[SR.cfg.method]);
   setText($('#pv'), TNAME[SR.cfg.targets] + ' · ' + tcount(SR.cfg.targets) + ' · ' + PARAM_M[SR.cfg.method]);
 }
@@ -1319,7 +1324,7 @@ function targetMeta(r) {
 }
 function toScore(x) {
   return { id: x.strategy_id, name: x.strategy_name || nm(x.strategy_id), ok: x.success_count, total: x.total_count, ms: x.avg_latency_ms >= 0 ? Math.round(x.avg_latency_ms) : 0,
-    rank: x.rank || 0, runs: x.runs || 0, breaksControl: !!x.breaks_control, passed: !!x.passed, startFail: !!x.start_failed, res: (x.results || []).map(r => ({ ...targetMeta(r), ok: !!r.success, ms: r.latency_ms >= 0 ? Math.round(r.latency_ms) : 0, dpi: r.dpi_status, code: r.code })) };
+    rank: x.rank || 0, runs: x.runs || 0, youtube: x.youtube || null, breaksControl: !!x.breaks_control, passed: !!x.passed, startFail: !!x.start_failed, res: (x.results || []).map(r => ({ ...targetMeta(r), ok: !!r.success, ms: r.latency_ms >= 0 ? Math.round(r.latency_ms) : 0, dpi: r.dpi_status, code: r.code })) };
 }
 const sortS = a => a.slice().sort((x, y) => (x.rank && y.rank ? x.rank - y.rank : 0) || y.ok - x.ok || (x.ok && y.ok ? x.ms - y.ms : 0));
 
@@ -1352,7 +1357,7 @@ function resetLeaders() { lmap.forEach(el => el.remove()); lmap.clear(); $$('#le
 
 function enterRunning(mode) {
   clearInterval(SR.timer);
-  Object.assign(SR, { mode, phase: 'running', scores: [], baseline: [], stopped: false, durs: [], best: null, one: null, err: '', done: 0, lastAt: performance.now() });
+  Object.assign(SR, { mode, phase: 'running', scores: [], baseline: [], youtubeBaseline: null, stopped: false, durs: [], best: null, one: null, err: '', done: 0, lastAt: performance.now() });
   resetLeaders(); $('#lempty').style.opacity = 1; $('#s-stop').classList.remove('is-pending');
   syncMode(); setPhase(); updateRun(); if (mode === 'all') drawLeaders();
 }
@@ -1361,7 +1366,13 @@ async function startSearch() {
   if (SR.phase === 'running') return;
   if (S.z === 'pending') { toast('Подождите: Zapret переключается'); return; }
   const btn = $('#s-start'); btn.classList.add('is-pending');
-  try { await post('/api/zapret/benchmark-all?method=' + encodeURIComponent(SR.cfg.method) + '&targets=' + encodeURIComponent(SR.cfg.targets)); }
+  const sample = $('#video-sample');
+  const videoSample = sample.value.trim();
+  const options = PLATFORM === 'windows' && SR.cfg.targets !== 'blockcheck' && videoSample ? { video_sample: videoSample } : undefined;
+  try {
+    await post('/api/zapret/benchmark-all?method=' + encodeURIComponent(SR.cfg.method) + '&targets=' + encodeURIComponent(SR.cfg.targets), options);
+    sample.value = '';
+  }
   catch (e) { toast('Не удалось начать подбор: ' + e.message, 'err'); return; }
   finally { btn.classList.remove('is-pending'); }
   SR.total = STRATS.length;
@@ -1374,7 +1385,7 @@ async function pollSearch() {
   SR.total = st.total_strategies || SR.total;
   const list = (st.leaderboard || []).map(toScore);
   if (list.length > SR.scores.length) { const now = performance.now(); SR.durs.push((now - SR.lastAt) / (list.length - SR.scores.length)); SR.lastAt = now; if (SR.durs.length > 6) SR.durs.shift(); }
-  SR.scores = list; SR.baseline = st.baseline || []; SR.cur = st.current_strategy || SR.cur;
+  SR.scores = list; SR.baseline = st.baseline || []; SR.youtubeBaseline = st.youtube_baseline || null; SR.cur = st.current_strategy || SR.cur;
   if (st.running) { updateRun(); drawLeaders(); return; }
   clearInterval(SR.timer); SR.timer = null;
   $('#s-stop').classList.remove('is-pending');
@@ -1408,6 +1419,14 @@ function applyBtn(id, tone, labels) {
   const ap = $('#d-apply'); ap.hidden = false; ap.disabled = same; ap.className = 'btn btn-lg ' + (tone === 'bad' ? 'btn-ghost' : 'btn-primary');
   ap.innerHTML = ico('i-check') + '<span>' + (same ? 'Уже применена' : labels[tone]) + '</span>';
 }
+function youtubeSummary(youtube) {
+  const state = { reachable: 'есть ответ', no_address: 'нет адреса', no_response: 'нет ответа', skipped: '—' };
+  const video = youtube.video || {};
+  const speed = video.state === 'ok' ? Number(video.mbps).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' Мбит/с (IPv' + video.family + ')' :
+    video.state === 'partial' ? 'поток прерван' : video.state === 'no_response' ? 'нет ответа' : 'образец недоступен';
+  const quicTarget = youtube.quic_target === 'cdn' ? 'CDN' : 'сайт';
+  return 'Видео YouTube: ' + speed + ' · CDN IPv4: ' + state[youtube.ipv4] + ' · IPv6: ' + state[youtube.ipv6] + ' · QUIC (' + quicTarget + '): ' + state[youtube.quic];
+}
 function renderResult() {
   if (SR.mode === 'one') return renderOne();
   $('#d-all-l').textContent = 'Все результаты'; $('#d-redo-l').textContent = 'Новая проверка'; $('#win').classList.remove('one');
@@ -1421,6 +1440,13 @@ function renderResult() {
   setText($('#w-name'), best.name); $('#w-name').title = best.id;
   setText($('#w-m'), best.ok + ' из ' + best.total + (best.ms ? ' · ' + best.ms + ' мс' : ''));
   $('#w-cats').innerHTML = catsHTML(best.res); $('#w-fails').innerHTML = failsHTML(best.res);
+  const videoResult = $('#w-video');
+  videoResult.hidden = !best.youtube;
+  if (best.youtube) {
+    setText(videoResult, youtubeSummary(best.youtube));
+    videoResult.title = SR.youtubeBaseline ? 'Без обхода · ' + youtubeSummary(SR.youtubeBaseline) : '';
+  }
+
   const curS = appConfig && SR.scores.find(s => s.id === appConfig.zapret.strategy);
   $('#w-cmp').innerHTML = curS ? (curS.id === best.id ? 'Это ваша текущая стратегия' : 'Сейчас используется <b>' + esc(curS.name) + '</b> — ' + curS.ok + ' из ' + curS.total) : '';
   if (best.runs > 0) {
@@ -1440,6 +1466,7 @@ function renderResult() {
 const DPIL = { pass: 'DPI Pass', blocked_rst: 'ТСПУ · RST', blocked_timeout: 'ТСПУ · Drop', blocked_redirect: 'Редирект РКН', skipped: '—', error: 'ошибка' };
 function renderOne() {
   const s = SR.one, tone = SR.tone, ph = $('#ph-done');
+  $('#w-video').hidden = true;
   ph.dataset.tone = tone; ph.classList.remove('showlist');
   $('#d-all-l').textContent = 'Все цели'; $('#d-redo-l').textContent = 'Проверить другую'; $('#win').classList.add('one');
   setText($('#d-title'), { ok: 'Стратегия работает', warn: 'Работает частично', bad: 'Стратегия не помогает' }[tone]);

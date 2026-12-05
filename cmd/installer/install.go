@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"zapretify/core/config"
 	"zapretify/core/platform"
+	"zapretify/core/updater"
 )
 
 type InstallRequest struct {
@@ -245,6 +247,7 @@ func stopRunningInstance(targetDir string) {
 	// Only the processes that live inside THIS installation are terminated.
 	platform.KillImageInDir("Zapretify.exe", targetDir)
 	platform.KillImageInDir("winws.exe", binDir)
+	platform.KillImageInDir("winws2.exe", filepath.Join(updater.EngineBundleDir(binDir), "bin"))
 	platform.KillImageInDir("tg-ws-proxy.exe", targetDir)
 
 	// The "zapret" service is stopped only if it runs binaries from this installation.
@@ -258,6 +261,25 @@ func stopRunningInstance(targetDir string) {
 	_ = platform.RunHidden("net", "stop", "WinDivert")
 	_ = platform.RunHidden("net", "stop", "WinDivert14")
 	time.Sleep(300 * time.Millisecond)
+}
+
+func savedServiceStrategy(dir string) string {
+	file, err := os.Open(filepath.Join(dir, "config.json"))
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	var settings struct {
+		Zapret config.ZapretConfig `json:"zapret"`
+	}
+	if err := json.NewDecoder(io.LimitReader(file, 256<<10)).Decode(&settings); err != nil {
+		return ""
+	}
+	strategy := settings.Zapret.Strategy
+	if settings.Zapret.EngineMode == "zapret2" || strings.HasPrefix(strategy, "zapret2/") {
+		return ""
+	}
+	return strategy
 }
 
 func runInstallation(req InstallRequest) {
@@ -329,12 +351,17 @@ func runInstallation(req InstallRequest) {
 	createUninstaller(targetDir)
 
 	if req.InstallService {
-		updateProgress(95, "Установка системной службы...", "zapret service")
-		cmd := exec.Command(exePath, "--install-service=general")
-		cmd.Dir = targetDir
-		platform.HideWindow(cmd)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			addWarning(fmt.Sprintf("Служба zapret не установлена: %v %s", err, strings.TrimSpace(string(out))))
+		strategy := savedServiceStrategy(targetDir)
+		if strategy == "" {
+			addWarning("Службу Zapret можно установить в приложении после выбора стратегии Zapret 1.")
+		} else {
+			updateProgress(95, "Установка системной службы...", "zapret service")
+			cmd := exec.Command(exePath, "--install-service="+strategy)
+			cmd.Dir = targetDir
+			platform.HideWindow(cmd)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				addWarning(fmt.Sprintf("Служба zapret не установлена: %v %s", err, strings.TrimSpace(string(out))))
+			}
 		}
 	}
 
