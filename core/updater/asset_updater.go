@@ -46,21 +46,25 @@ var listTitles = map[string]string{
 // Flowseal keeps the same placeholder in lists/ipset-all.txt, so a real list never contains it.
 const ipsetPlaceholder = "203.0.113.113"
 
+// winws and utunws consume the legacy catalogs. Keep every legacy request on the same revision.
+const flowsealLegacyRef = "176f56dc3f11ce5915c26abcdde903f93d835b64"
+const flowsealLegacyRaw = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/" + flowsealLegacyRef + "/"
+
 // Flowseal repository endpoints; variables so tests can point them at a local server.
 var (
-	flowsealRawBase = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/"
+	flowsealRawBase = flowsealLegacyRaw
 	flowsealAPIBase = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/contents/"
 )
 
 var UpstreamAssetURLs = map[string]string{
-	"list-general.txt":  "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/lists/list-general.txt",
-	"list-google.txt":   "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/lists/list-google.txt",
-	"list-exclude.txt":  "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/lists/list-exclude.txt",
-	"ipset-exclude.txt": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/lists/ipset-exclude.txt",
+	"list-general.txt":  flowsealLegacyRaw + "lists/list-general.txt",
+	"list-google.txt":   flowsealLegacyRaw + "lists/list-google.txt",
+	"list-exclude.txt":  flowsealLegacyRaw + "lists/list-exclude.txt",
+	"ipset-exclude.txt": flowsealLegacyRaw + "lists/ipset-exclude.txt",
 	// Flowseal's lists/ipset-all.txt is only the IPSet placeholder. The real list is published in
 	// .service/ipset-service.txt (what service.bat "Update IPSet" downloads); it is kept as
 	// ipset-all.txt.backup, which SetIPSetMode copies into ipset-all.txt in "loaded" mode.
-	"ipset-all.txt.backup": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/.service/ipset-service.txt",
+	"ipset-all.txt.backup": flowsealLegacyRaw + ".service/ipset-service.txt",
 }
 
 var DefaultStrategyBatchFiles = []string{
@@ -315,7 +319,7 @@ type upstreamBin struct {
 
 // listUpstreamBins asks the GitHub API for the files in Flowseal's bin/ directory.
 func listUpstreamBins(client *http.Client) ([]upstreamBin, error) {
-	req, err := http.NewRequest("GET", flowsealAPIBase+"bin", nil)
+	req, err := http.NewRequest("GET", flowsealAPIBase+"bin?ref="+flowsealLegacyRef, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +413,7 @@ func fetchFlowsealVersion(client *http.Client) string {
 }
 
 func discoverStrategyBatchFiles(client *http.Client) []string {
-	req, err := http.NewRequest("GET", "https://api.github.com/repos/Flowseal/zapret-discord-youtube/contents/", nil)
+	req, err := http.NewRequest("GET", flowsealAPIBase+"?ref="+flowsealLegacyRef, nil)
 	if err == nil {
 		req.Header.Set("User-Agent", "Zapretify-Updater/"+CurrentVersion)
 		resp, err := client.Do(req)
@@ -506,7 +510,7 @@ func UpdateUpstreamAssets(listsDir string, appDir string) (*AssetUpdateSummary, 
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			rawURL := "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/" + url.PathEscape(filename)
+			rawURL := flowsealRawBase + url.PathEscape(filename)
 			bodyBytes, err := fetchRetry(client, rawURL, maxBatchBytes)
 			if err != nil {
 				stratMu.Lock()

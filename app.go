@@ -237,6 +237,12 @@ func (a *App) StartZapret(strategyID string) error {
 		}
 	}
 
+	if cfg.Zapret.ServiceMode && a.registry != nil {
+		if strategy, ok := a.registry.Find(strategyID); ok && strategy.UsesZapret2() {
+			return zapret.ErrZapret2Service
+		}
+	}
+
 	logger.Log("[Zapret] Запуск стратегии '%s' (service_mode=%v)...", strategyID, cfg.Zapret.ServiceMode)
 
 	_ = zapret.EnsureUserLists(a.listsDir)

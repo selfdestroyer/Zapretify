@@ -96,6 +96,10 @@ func InstallService(
 		return fmt.Errorf("стратегия не найдена: %s", strategyID)
 	}
 
+	if strat.UsesZapret2() {
+		return ErrZapret2Service
+	}
+
 	// 1. Ensure all user list files exist
 	if err := EnsureUserLists(listsDir); err != nil {
 		return fmt.Errorf("ошибка создания файлов списков: %v", err)

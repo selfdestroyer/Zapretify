@@ -10,3 +10,12 @@
 | gorilla/websocket | BSD-2-Clause | `core/tgproxy` |
 
 Полные тексты лицензий и копирайты — в `LICENSE` и в репозитории соответствующего компонента.
+
+## Комплект Windows zapret2
+
+`bin/zapret2/2.0.0` содержит оригинальные файлы движка, Lua и бинарные шаблоны
+из [Flowseal 2.0.0](https://github.com/Flowseal/zapret-discord-youtube/releases/tag/2.0.0).
+SHA-256 архива upstream — `d684dd566ff286a4c4fc5615e06455058859f01e98142e2853468a9509ac3d70`.
+Лицензии zapret2, Flowseal и WinDivert приложены в `bin/zapret2/2.0.0/LICENSE.txt`.
+Поставляемая вместе с движком библиотека `cygwin1.dll` распространяется
+по условиям [лицензии Cygwin](https://cygwin.com/licensing.html).
