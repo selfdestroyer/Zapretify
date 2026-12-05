@@ -1,6 +1,7 @@
 package tgproxy
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -102,10 +103,10 @@ func acceptFakeTLSClient(client net.Conn, secret []byte, maskingDomain string, l
 	clientHello := append(tlsHeader, recordBody...)
 
 	clientRandom, sessionID, ok := verifyFakeTLSClientHello(clientHello, secret)
-	if !ok {
+	if !ok || !fakeTLSReplays.accept(clientRandom, time.Now()) {
 		if maskingDomain != "" {
 			logger.Log("[tg-ws-proxy] [%s] Fake TLS verify failed -> masking to %s", label, maskingDomain)
-			proxyToMaskingDomain(client, clientHello, maskingDomain, label)
+			proxyToMaskingDomain(context.Background(), client, clientHello, maskingDomain, label)
 		}
 		return nil, nil, false
 	}
@@ -222,8 +223,8 @@ func writeFakeTLSRedirect(client net.Conn, domain string) error {
 	return err
 }
 
-func proxyToMaskingDomain(client net.Conn, initial []byte, domain string, label string) {
-	upstream, err := newUpstreamDialer(tcpDialTimeout).Dial("tcp", net.JoinHostPort(domain, "443"))
+func proxyToMaskingDomain(ctx context.Context, client net.Conn, initial []byte, domain string, label string) {
+	upstream, err := newUpstreamDialer(tcpDialTimeout).DialContext(ctx, "tcp", net.JoinHostPort(domain, "443"))
 	if err != nil {
 		logger.Log("[tg-ws-proxy] [%s] masking connect failed: %v", label, err)
 		return
@@ -252,6 +253,7 @@ func proxyToMaskingDomain(client net.Conn, initial []byte, domain string, label 
 	<-done
 	_ = client.Close()
 	_ = upstream.Close()
+	<-done
 }
 
 func wrapFakeTLSRecords(data []byte) []byte {

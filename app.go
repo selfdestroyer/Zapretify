@@ -445,6 +445,7 @@ func (a *App) StartTGProxy() error {
 		cfg.TGProxy.CFWorkerDomain,
 		cfg.TGProxy.CFUserDomain,
 		cfg.TGProxy.ForceTestDC,
+		cfg.TGProxy.CFTransport,
 	)
 }
 

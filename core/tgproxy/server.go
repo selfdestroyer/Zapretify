@@ -17,20 +17,20 @@ import (
 )
 
 type Server struct {
-	host           string
-	port           int
-	secret         string
-	cfproxy        bool
-	h2             bool
-	cfWorkers      []string
-	cfUserDomains  []string
-	forceTestDC    bool
+	host          string
+	port          int
+	secret        string
+	cfproxy       bool
+	h2            bool
+	cfWorkers     []string
+	cfUserDomains []string
+	forceTestDC   bool
 
 	listener    net.Listener
 	running     bool
 	mu          sync.Mutex
 	activeConns sync.Map
-	ctx         context.Context
+	done        chan struct{}
 	cancel      context.CancelFunc
 }
 
@@ -52,7 +52,7 @@ func (s *Server) IsRunning() bool {
 	return s.running
 }
 
-func (s *Server) Start(host string, port int, secret string, cfproxy bool, h2 bool, cfWorkers []string, cfUserDomains []string, forceTestDC bool) error {
+func (s *Server) Start(host string, port int, secret string, cfproxy bool, h2 bool, cfWorkers []string, cfUserDomains []string, forceTestDC bool, cfTransport string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -94,7 +94,9 @@ func (s *Server) Start(host string, port int, secret string, cfproxy bool, h2 bo
 	s.forceTestDC = forceTestDC
 	s.listener = l
 	s.running = true
-	s.ctx, s.cancel = context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.done = make(chan struct{})
 
 	// Build runtime Config
 	dcMap := make(map[int]string)
@@ -125,18 +127,18 @@ func (s *Server) Start(host string, port int, secret string, cfproxy bool, h2 bo
 		ForceTestDC:                  forceTestDC,
 	}
 
+	cfg.ctx = ctx
+	cfg.pool = newWSPool()
+	cfg.cfTransport = cfTransport
+
 	var secretBytes []byte
 	if cleanSecret != "" {
 		secretBytes, _ = hex.DecodeString(cleanSecret)
 	}
 
-	maskedSecret := cleanSecret
-	if len(maskedSecret) > 6 {
-		maskedSecret = maskedSecret[:6] + "***"
-	}
-	logger.Log("[tg-ws-proxy] Сервер запущен на %s:%d (Secret: %s, CFProxy: %v)", host, port, maskedSecret, cfproxy)
+	logger.Log("[tg-ws-proxy] Сервер запущен на %s:%d (Cloudflare: %v)", host, port, cfproxy)
 
-	go s.acceptLoop(l, cfg, secretBytes)
+	go s.acceptLoop(l, cfg, secretBytes, s.done)
 	return nil
 }
 
@@ -165,12 +167,16 @@ func (s *Server) Stop() error {
 		return true
 	})
 
-	globalPool.reset()
+	<-s.done
 	logger.Log("[tg-ws-proxy] Сервер остановлен")
 	return nil
 }
 
-func (s *Server) acceptLoop(l net.Listener, cfg *Config, secret []byte) {
+func (s *Server) acceptLoop(l net.Listener, cfg *Config, secret []byte, done chan struct{}) {
+	var sessions sync.WaitGroup
+	defer close(done)
+	defer cfg.pool.reset()
+	defer sessions.Wait()
 	sessionsSem := make(chan struct{}, cfg.MaxConns)
 	acceptBackoff := acceptBackoffMin
 	tcpLn, _ := l.(*net.TCPListener)
@@ -181,17 +187,18 @@ func (s *Server) acceptLoop(l net.Listener, cfg *Config, secret []byte) {
 		}
 		c, err := l.Accept()
 		if err != nil {
-			s.mu.Lock()
-			running := s.running
-			s.mu.Unlock()
-			if !running {
+			if cfg.ctx.Err() != nil {
 				return
 			}
 			if ne, ok := err.(net.Error); ok && ne.Timeout() {
 				acceptBackoff = acceptBackoffMin
 				continue
 			}
-			time.Sleep(acceptBackoff)
+			select {
+			case <-cfg.ctx.Done():
+				return
+			case <-time.After(acceptBackoff):
+			}
 			acceptBackoff *= 2
 			if acceptBackoff > acceptBackoffMax {
 				acceptBackoff = acceptBackoffMax
@@ -205,7 +212,9 @@ func (s *Server) acceptLoop(l net.Listener, cfg *Config, secret []byte) {
 
 		select {
 		case sessionsSem <- struct{}{}:
+			sessions.Add(1)
 			go func(conn net.Conn) {
+				defer sessions.Done()
 				defer func() { <-sessionsSem }()
 				defer s.activeConns.Delete(conn)
 				defer func() {
@@ -214,7 +223,7 @@ func (s *Server) acceptLoop(l net.Listener, cfg *Config, secret []byte) {
 						logger.Log("[tg-ws-proxy] [%s] panic recovered: %v", conn.RemoteAddr(), r)
 					}
 				}()
-				handleClient(s.ctx, conn, cfg, secret)
+				handleClient(cfg.ctx, conn, cfg, secret)
 			}(c)
 		default:
 			s.activeConns.Delete(c)
@@ -245,7 +254,7 @@ func handleClient(ctx context.Context, client net.Conn, cfg *Config, secret []by
 
 	if first[0] == tlsRecordHandshake {
 		// Put back the first byte by creating a pre-buffered connection
-		fconn, hs, ok := acceptFakeTLSClientWithFirstByte(client, first[0], secret, cfg.FakeTLSDomain, label)
+		fconn, hs, ok := acceptFakeTLSClientWithFirstByte(ctx, client, first[0], secret, cfg.FakeTLSDomain, label)
 		if !ok {
 			return
 		}
@@ -274,7 +283,7 @@ func handleClient(ctx context.Context, client net.Conn, cfg *Config, secret []by
 	handleMTProtoClient(client, cfg, hi, secret, label)
 }
 
-func acceptFakeTLSClientWithFirstByte(client net.Conn, firstByte byte, secret []byte, maskingDomain string, label string) (net.Conn, []byte, bool) {
+func acceptFakeTLSClientWithFirstByte(ctx context.Context, client net.Conn, firstByte byte, secret []byte, maskingDomain string, label string) (net.Conn, []byte, bool) {
 	tlsHeader := make([]byte, 5)
 	tlsHeader[0] = firstByte
 	if _, err := io.ReadFull(client, tlsHeader[1:]); err != nil {
@@ -292,9 +301,9 @@ func acceptFakeTLSClientWithFirstByte(client net.Conn, firstByte byte, secret []
 	clientHello := append(tlsHeader, recordBody...)
 
 	clientRandom, sessionID, ok := verifyFakeTLSClientHello(clientHello, secret)
-	if !ok {
+	if !ok || !fakeTLSReplays.accept(clientRandom, time.Now()) {
 		if maskingDomain != "" {
-			proxyToMaskingDomain(client, clientHello, maskingDomain, label)
+			proxyToMaskingDomain(ctx, client, clientHello, maskingDomain, label)
 		}
 		return nil, nil, false
 	}
@@ -361,6 +370,9 @@ func handleMTProtoClient(client net.Conn, cfg *Config, hi *handshakeInfo, secret
 	}
 
 	doFallback := func(setState bool, wsFailedRedirect bool, allRedirect bool, primaryTarget string) {
+		if cfg.ctx.Err() != nil {
+			return
+		}
 		key := dcKey{DC: hi.DC, IsMedia: hi.IsMedia}
 		if setState {
 			if wsFailedRedirect && allRedirect {
@@ -396,7 +408,7 @@ func handleMTProtoClient(client net.Conn, cfg *Config, hi *handshakeInfo, secret
 				return false
 			}
 			logger.Log("[tg-ws-proxy] [%s] DC%d%s -> TCP fallback к %s:443", label, hi.DC, mediaTag, fallback)
-			err := tcpFallback(client, fallback, relayInit, cltDec, cltEnc, tgEnc, tgDec)
+			err := tcpFallback(cfg.ctx, client, fallback, relayInit, cltDec, cltEnc, tgEnc, tgDec)
 			return err == nil
 		}
 
@@ -450,9 +462,13 @@ func handleMTProtoClient(client net.Conn, cfg *Config, hi *handshakeInfo, secret
 		timedOut := false
 		for _, target := range directTargets {
 			for _, d := range domains {
-				conn, resp, err := dialWS(target, d, timeout)
+				conn, resp, err := dialWS(cfg.ctx, target, d, timeout)
 				if err == nil {
 					return conn, target, false, false, false
+				}
+				closeResponse(resp)
+				if cfg.ctx.Err() != nil {
+					return nil, "", false, false, false
 				}
 				if isTimeoutError(err) {
 					timedOut = true
@@ -473,7 +489,7 @@ func handleMTProtoClient(client net.Conn, cfg *Config, hi *handshakeInfo, secret
 	}
 
 	// Check pool
-	if ws := globalPool.get(cfg, key, wsTarget, domains); ws != nil {
+	if ws := cfg.pool.get(cfg, key, wsTarget, domains); ws != nil {
 		atomic.AddInt64(&stats.connectionsWS, 1)
 		atomic.StoreInt64(&cfFailStreak, 0) // Telegram is reachable another way
 		splitter, _ := newMsgSplitter(relayInit, protoInt)
@@ -500,12 +516,14 @@ func handleMTProtoClient(client net.Conn, cfg *Config, hi *handshakeInfo, secret
 
 	if timedOut && len(directTargets) > 0 {
 		setIPCooldown(directTargets[0])
+		cfg.pool.discardTarget(directTargets[0])
 	}
 
 	// Try domain fronting
 	if frontingActive() {
 		for _, target := range frontingTargets {
-			conn, _, ferr := wsConnectFronting(target, domains, wsConnectTimeout)
+			conn, resp, ferr := wsConnectFronting(cfg.ctx, target, domains, wsConnectTimeout)
+			closeResponse(resp)
 			if ferr == nil {
 				atomic.AddInt64(&stats.connectionsFront, 1)
 				splitter, _ := newMsgSplitter(relayInit, protoInt)

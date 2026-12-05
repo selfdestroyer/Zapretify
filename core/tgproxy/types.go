@@ -1,6 +1,7 @@
 package tgproxy
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -24,6 +25,11 @@ type Config struct {
 	PoolSize                     int
 	MaxConns                     int
 	ForceTestDC                  bool
+	ctx                          context.Context
+	pool                         *wsPool
+	cfTransport                  string
+	workerFailUntil              map[string]time.Time
+	cfTLSUntil                   map[string]time.Time
 	cfproxyMu                    sync.RWMutex
 	cfproxyFailUntil             map[string]time.Time
 }
@@ -36,14 +42,17 @@ func (c *Config) hasCFProxyDomains() bool {
 	return len(c.FallbackCFProxyDomains) > 0
 }
 
-func (c *Config) cfproxyWorkerDomainsForTry() []string {
-	return c.FallbackCFProxyWorkerDomains
-}
-
 func (c *Config) cfproxyDomainsForTry(dc int) []string {
 	c.cfproxyMu.RLock()
 	defer c.cfproxyMu.RUnlock()
-	return c.FallbackCFProxyDomains
+	var domains []string
+	now := time.Now()
+	for _, domain := range c.FallbackCFProxyDomains {
+		if !now.Before(c.cfproxyFailUntil[domain]) {
+			domains = append(domains, domain)
+		}
+	}
+	return domains
 }
 
 func (c *Config) markCFProxyDomainFailed(domain string, cooldown time.Duration) bool {
