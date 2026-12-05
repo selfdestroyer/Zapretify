@@ -2,7 +2,6 @@ package zapret
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +10,16 @@ import (
 
 const zapret2Version = "2.0.0"
 
-var ErrZapret2Service = errors.New("стратегии Zapret 2 пока доступны только в обычном режиме запуска")
+func (s Strategy) SupportsEngine(mode string) bool {
+	switch mode {
+	case "zapret1":
+		return !s.UsesZapret2()
+	case "zapret2":
+		return s.UsesZapret2()
+	default:
+		return true
+	}
+}
 
 func zapret2Dir(binDir string) string {
 	return filepath.Join(binDir, "zapret2", zapret2Version)
@@ -44,7 +52,7 @@ func loadZapret2Strategies(binDir string) ([]Strategy, error) {
 	return catalog.Strategies, nil
 }
 
-func (s Strategy) processCommand(binDir, listsDir, gameMode, gameTCP, gameUDP string) (exe, workDir string, args []string) {
+func (s Strategy) processCommand(binDir, listsDir, gameMode, gameTCP, gameUDP, youtubeWS string) (exe, workDir string, args []string) {
 	name := "winws.exe"
 	raw := s.RawArgs
 	if s.UsesZapret2() {
@@ -52,12 +60,35 @@ func (s Strategy) processCommand(binDir, listsDir, gameMode, gameTCP, gameUDP st
 		binDir = filepath.Join(root, "bin")
 		name = "winws2.exe"
 		luaDir := filepath.Join(root, "lua") + string(filepath.Separator)
+		options, profile := youtubeWSArgs(youtubeWS)
 		raw = strings.NewReplacer(
-			"%LUA%", luaDir,
-			"%YoutubeWSOptions%", "",
-			"%YoutubeWSProfile%", "",
+			"%YoutubeWSOptions%", options,
+			"%YoutubeWSProfile%", profile,
 		).Replace(raw)
+		raw = strings.ReplaceAll(raw, "%LUA%", luaDir)
 	}
 
 	return filepath.Join(binDir, name), binDir, BuildArgs(raw, binDir, listsDir, gameMode, gameTCP, gameUDP)
+}
+
+func youtubeWSArgs(mode string) (options, profile string) {
+	var actions string
+	switch mode {
+	case "ws-fake":
+		actions = "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero"
+	case "ws-disorder2":
+		actions = "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"
+	case "ws-disorder", "":
+		actions = "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"
+	default:
+		return "", ""
+	}
+	options = `--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@"%LUA%wssize-compensate.lua" --lua-init=@"%LUA%wssize-retry.lua"`
+	if mode == "ws-fake" {
+		options += " --blob=gz:0x00000000"
+	}
+	profile = "--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all " +
+		"--in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x " +
+		"--lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello " + actions + " --new"
+	return options, profile
 }

@@ -562,14 +562,14 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 }
 
 // StartAutoBenchmark tests every strategy one after another in the background.
-// runner/registry are the engine and registry owned by the application; onFinish (optional) is called after
-// the benchmark has ended (normally or by cancellation) and winws.exe has been stopped.
-func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, listsDir, gameFilterMode, gameTCP, gameUDP, method, targetGroup, appDir string, onFinish func()) error {
+// The application passes the strategies allowed by the selected engine mode.
+// onFinish runs after testing ends and its last engine process has stopped.
+func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, gameFilterMode, gameTCP, gameUDP, method, targetGroup, appDir string, onFinish func()) error {
 	if runner == nil {
 		runner = GetRunner()
 	}
-	if registry == nil {
-		registry = GetRegistry()
+	if len(strategies) == 0 {
+		return fmt.Errorf("нет стратегий для выбранного ядра")
 	}
 	autoBenchMu.Lock()
 	if autoBenchStatus.Running {
@@ -588,10 +588,11 @@ func StartAutoBenchmark(runner Engine, registry *StrategyRegistry, binDir, lists
 
 	// Обязательно останавливаем активный zapret перед авто-бенчмарком
 	_ = runner.Stop()
-	_ = StopService(binDir)
+	if err := StopService(binDir); err != nil {
+		return err
+	}
 	time.Sleep(300 * time.Millisecond)
 
-	strategies := registry.List()
 	logger.Log("[AutoBenchmark] Загружено %d стратегий Flowseal для тестирования", len(strategies))
 
 	ctx, cancel := context.WithCancel(context.Background())
