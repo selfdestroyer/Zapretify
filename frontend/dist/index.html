@@ -951,6 +951,7 @@ const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return m10 
 const msText = v => v >= 0 ? Math.round(v) + ' мс' : '—';
 
 /* ================= данные приложения ================= */
+let tgConnections = 0;
 let appConfig = null;      // полный config.json, как его отдаёт /api/config
 let STRATS = [];           // [{id, name, description}]
 let CATALOG = [];
@@ -1043,6 +1044,8 @@ async function pollStatus() {
   BENCH.running = !!b.running; BENCH.mode = b.mode || ''; BENCH.tested = b.tested || 0; BENCH.total = b.total || 0;
   if (S.z !== 'pending') S.z = BENCH.running ? 'search' : d.zapret.is_running ? 'on' : 'off';
   if (S.t !== 'pending') S.t = d.tg_proxy ? 'on' : 'off';
+  tgConnections = d.tg_connections_active || 0;
+  if (D?.k === 't') setText($('#dlg-sub'), dlgSub());
   const cfb = !!d.tg_cf_blocked;
   if (cfb && !TGCF) toast('Telegram-прокси не может подключиться: провайдер блокирует путь через Cloudflare', 'err', () => openTGFix(), 'Как исправить');
   const cfChanged = cfb !== TGCF; TGCF = cfb;
@@ -1431,12 +1434,12 @@ const svcInstalled = () => svcState === 'RUNNING' || svcState === 'STOPPED';
 const CFG = {
   z: () => ({ engine: appConfig.zapret.engine_mode || 'combined', ws: appConfig.zapret.youtube_ws_mode || 'ws-disorder', strategy: appConfig.zapret.strategy, boot: !!appConfig.zapret.boot_start, service: !!(appConfig.zapret.autostart_service || appConfig.zapret.service_mode) || svcInstalled(),
     game: appConfig.zapret.game_filter_mode || 'disabled', tcp: appConfig.zapret.game_filter_tcp || '1024-65535', udp: appConfig.zapret.game_filter_udp || '1024-65535', ipset: appConfig.zapret.ipset_mode || 'none' }),
-  t: () => ({ port: String(appConfig.tg_proxy.port || 1443), secret: appConfig.tg_proxy.secret || '', autostart: !!appConfig.tg_proxy.autostart }),
+  t: () => ({ transport: appConfig.tg_proxy.cf_transport || 'wss', port: String(appConfig.tg_proxy.port || 1443), secret: appConfig.tg_proxy.secret || '', autostart: !!appConfig.tg_proxy.autostart }),
   a: () => ({ autostart_app: !!appConfig.app.autostart_app, start_minimized: !!appConfig.app.start_minimized, auto_update_assets: !!appConfig.app.auto_update_assets }),
 };
 const DEFAULTS = {
   z: () => ({ engine: 'combined', ws: 'ws-disorder', strategy: 'general', service: false, game: 'disabled', tcp: '1024-65535', udp: '1024-65535', ipset: 'none' }),
-  t: () => ({ port: '1443', secret: D.vals.secret, autostart: false }),
+  t: () => ({ transport: 'wss', port: '1443', secret: D.vals.secret, autostart: false }),
   a: () => ({ autostart_app: false, start_minimized: false, auto_update_assets: true }),
 };
 const SCHEMA = {
@@ -1458,6 +1461,7 @@ const SCHEMA = {
     fields: [{ type: 'pair', label: 'Адрес и порт прокси', hint: 'Прокси принимает подключения только с этого компьютера' },
       { type: 'secret', label: 'Секретный ключ (Fake TLS)' },
       { k: 'autostart', type: 'switch', label: 'Запускать вместе с приложением' },
+      { k: 'transport', type: 'select', label: 'Транспорт Cloudflare', hint: 'Авто пробует WS без TLS после таймаута WSS', opts: () => [['wss', 'Только WSS'], ['auto', 'Авто'], ['ws', 'Только WS']] },
       { type: 'tgfix' },
       { type: 'dc', adv: 1, label: 'Задержка до дата-центров' }] },
   a: { title: 'Приложение', tone: 'indigo', icon: 'i-gear',
@@ -1472,7 +1476,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function dlgSub() {
   if (!D) return '';
   if (D.k === 'z') return 'Режим: ' + (MAC() ? 'служба Zapretify' : svcInstalled() ? 'системная служба Windows' : 'обычный запуск') + ' · ' + (S.z === 'on' ? 'работает' : S.z === 'search' ? 'идёт проверка' : 'остановлен');
-  if (D.k === 't') return 'Локальный MTProto WebSocket-мост · Fake TLS';
+  if (D.k === 't') return 'Активные подключения: ' + tgConnections;
   return 'Zapretify v' + VERSION;
 }
 const errs = () => SCHEMA[D.k].validate ? SCHEMA[D.k].validate(D.vals) : {};
@@ -1671,8 +1675,8 @@ const SAVE = {
     return 'Настройки сохранены';
   },
   async t(v, old) {
-    await saveConfig(c => { c.tg_proxy.port = +v.port; c.tg_proxy.secret = v.secret.toLowerCase(); c.tg_proxy.autostart = v.autostart; });
-    if (S.t === 'on' && (old.port !== v.port || old.secret !== v.secret)) {
+    await saveConfig(c => { c.tg_proxy.port = +v.port; c.tg_proxy.secret = v.secret.toLowerCase(); c.tg_proxy.autostart = v.autostart; c.tg_proxy.cf_transport = v.transport; });
+    if (S.t === 'on' && (old.port !== v.port || old.secret !== v.secret || old.transport !== v.transport)) {
       await restarting('t', async () => { await post('/api/tg/stop'); await post('/api/tg/start'); });
       return 'Сохранено · прокси перезапущен';
     }

@@ -14,7 +14,7 @@ import (
 	"zapretify/core/logger"
 )
 
-const Version = "2.0.2"
+const Version = "2.0.3"
 const DefaultGithubRepo = "selfdestroyer/Zapretify"
 
 var (
@@ -113,6 +113,7 @@ type ZapretConfig struct {
 }
 
 type TGProxyConfig struct {
+	CFTransport    string   `json:"cf_transport"`
 	Enabled        bool     `json:"enabled"`
 	Autostart      bool     `json:"autostart"`
 	Host           string   `json:"host"`
@@ -154,6 +155,12 @@ func (c *Config) Validate() error {
 	secBytes, err := hex.DecodeString(c.TGProxy.Secret)
 	if err != nil || len(secBytes) != 16 {
 		return fmt.Errorf("invalid TGProxy secret: must be a 32-character hex string (16 bytes)")
+	}
+
+	switch c.TGProxy.CFTransport {
+	case "", "wss", "auto", "ws":
+	default:
+		return fmt.Errorf("invalid Cloudflare transport %q", c.TGProxy.CFTransport)
 	}
 
 	// CFWorkerDomain and CFUserDomain
@@ -248,6 +255,7 @@ func DefaultConfig() *Config {
 			IPSetFilter:      false,
 		},
 		TGProxy: TGProxyConfig{
+			CFTransport:    "wss",
 			Enabled:        false,
 			Autostart:      false,
 			Host:           "127.0.0.1",

@@ -45,7 +45,7 @@ func TestLiveTelegramRoundTrip(t *testing.T) {
 			_ = l.Close()
 			s := GetServer()
 			// Same settings as the app's defaults (Cloudflare fallback and HTTP/2 on).
-			if err := s.Start("127.0.0.1", port, secretHex, true, true, nil, nil, false); err != nil {
+			if err := s.Start("127.0.0.1", port, secretHex, true, true, nil, nil, false, "wss"); err != nil {
 				t.Fatal(err)
 			}
 			defer s.Stop()
