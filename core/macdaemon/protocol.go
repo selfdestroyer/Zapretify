@@ -42,19 +42,20 @@ type Request struct {
 }
 
 type Response struct {
-	OK       bool     `json:"ok"`
-	Error    string   `json:"error,omitempty"`
-	Protocol int      `json:"protocol"`
-	Version  string   `json:"version"` // daemon version
-	Running  bool     `json:"running"`
-	Strategy string   `json:"strategy,omitempty"`
-	PID      int      `json:"pid,omitempty"`
-	Iface    string   `json:"iface,omitempty"`
-	LastExit string   `json:"last_exit,omitempty"` // why the engine stopped on its own, if it did
-	Note     string   `json:"note,omitempty"`      // warning about the running engine (VPN active, …)
-	IPv6     string   `json:"ipv6,omitempty"`      // how the running engine handles IPv6
-	Boot     bool     `json:"boot"`                // the engine starts at system boot
-	Log      []string `json:"log,omitempty"`       // last engine output lines
+	OK                bool     `json:"ok"`
+	Error             string   `json:"error,omitempty"`
+	Protocol          int      `json:"protocol"`
+	Version           string   `json:"version"` // daemon version
+	Running           bool     `json:"running"`
+	WaitingForNetwork bool     `json:"waiting_for_network,omitempty"`
+	Strategy          string   `json:"strategy,omitempty"`
+	PID               int      `json:"pid,omitempty"`
+	Iface             string   `json:"iface,omitempty"`
+	LastExit          string   `json:"last_exit,omitempty"` // why the engine stopped on its own, if it did
+	Note              string   `json:"note,omitempty"`      // warning about the running engine (VPN active, …)
+	IPv6              string   `json:"ipv6,omitempty"`      // how the running engine handles IPv6
+	Boot              bool     `json:"boot"`                // the engine starts at system boot
+	Log               []string `json:"log,omitempty"`       // last engine output lines
 }
 
 // Call sends one request to the daemon and waits for the answer.

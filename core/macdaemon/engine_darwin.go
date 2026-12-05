@@ -2,9 +2,11 @@ package macdaemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,8 +46,7 @@ type engineProc struct {
 	cmd      *exec.Cmd
 	done     chan struct{} // closed when the process has exited
 	strategy string
-	iface    string
-	gateway  string
+	route    routeSnapshot
 	pfToken  string
 	ipv6     string // how IPv6 is handled, for the status
 }
@@ -98,22 +99,20 @@ func (s *Server) startEngine(strategyID, home string, uid int) error {
 
 // launch starts utunws for the config already written to confPath and routes traffic to it.
 func (s *Server) launch(strategyID string) error {
-	iface, gateway, vpn, err := defaultRoute()
+	route, err := currentRoute(true)
 	if err != nil {
 		return err
 	}
-	gwMAC, err := neighborMAC(gateway)
-	if err != nil {
-		return err
-	}
-	gw6MAC := gateway6MAC() // empty when the network has no IPv6
+	return s.launchOnRoute(strategyID, route)
+}
 
+func (s *Server) launchOnRoute(strategyID string, route routeSnapshot) error {
 	cmd := exec.Command(enginePath(s.RootDir), "@"+confPath)
 	cmd.Env = []string{
 		"PATH=/usr/bin:/bin:/usr/sbin:/sbin",
-		"ZAPRET_IFACE=" + iface,
-		"ZAPRET_GATEWAY_MAC=" + gwMAC,
-		"ZAPRET_GATEWAY6_MAC=" + gw6MAC,
+		"ZAPRET_IFACE=" + route.iface,
+		"ZAPRET_GATEWAY_MAC=" + route.gatewayMAC,
+		"ZAPRET_GATEWAY6_MAC=" + route.gateway6MAC,
 		"ZAPRET_UTUN_UNIT=" + strconv.Itoa(utunUnit),
 	}
 	s.log.reset()
@@ -123,7 +122,7 @@ func (s *Server) launch(strategyID string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("запуск utunws: %w", err)
 	}
-	p := &engineProc{cmd: cmd, done: make(chan struct{}), strategy: strategyID, iface: iface, gateway: gateway}
+	p := &engineProc{cmd: cmd, done: make(chan struct{}), strategy: strategyID, route: route}
 	go func() {
 		err := cmd.Wait()
 		close(p.done)
@@ -147,7 +146,7 @@ func (s *Server) launch(strategyID string) error {
 	// the bypass still works for IPv4 and the status says why IPv6 is left out.
 	peer6 := ""
 	switch {
-	case gw6MAC == "":
+	case route.gateway6MAC == "":
 		p.ipv6 = "в сети нет, перехватывается только IPv4"
 	default:
 		if err := run("/sbin/ifconfig", utunName, "inet6", utunLocal6, utunPeer6, "prefixlen", "128"); err != nil {
@@ -158,7 +157,7 @@ func (s *Server) launch(strategyID string) error {
 		}
 	}
 	s.logf("IPv6: %s", p.ipv6)
-	rules, err := PFRules(iface, utunName, utunPeer, peer6, s.tcpPorts, s.udpPorts)
+	rules, err := PFRules(route.iface, utunName, utunPeer, peer6, s.tcpPorts, s.udpPorts)
 	if err != nil {
 		return fail(err)
 	}
@@ -177,8 +176,8 @@ func (s *Server) launch(strategyID string) error {
 	s.proc = p
 	s.lastExit = ""
 	s.note = ""
-	if vpn != "" {
-		s.note = fmt.Sprintf("Активен VPN (%s): обход работает только для сайтов, которые идут мимо VPN", vpn)
+	if route.vpn != "" {
+		s.note = fmt.Sprintf("Активен VPN (%s): обход работает только для сайтов, которые идут мимо VPN", route.vpn)
 		s.logf("%s", s.note)
 	}
 	go s.watchRoute(p)
@@ -216,6 +215,7 @@ func (s *Server) stopEngine() {
 // engineExited is called when utunws ends; an exit nobody asked for removes pf rules so the
 // traffic is not sent to a dead interface.
 func (s *Server) engineExited(p *engineProc, err error) {
+	route, routeErr := currentRoute(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.proc != p {
@@ -229,10 +229,12 @@ func (s *Server) engineExited(p *engineProc, err error) {
 	}
 	s.lastExit = msg
 	s.logf("%s", msg)
+	if routeErr != nil || route.changedFrom(p.route) {
+		s.queueRecovery(p.strategy)
+	}
 }
 
-// watchRoute restarts the engine when the default route changes (Wi-Fi ↔ Ethernet, another network):
-// utunws sends packets to the gateway MAC it got at start.
+// watchRoute monitors the interface and gateways used by this exact engine instance.
 func (s *Server) watchRoute(p *engineProc) {
 	t := time.NewTicker(routePollInterval)
 	defer t.Stop()
@@ -242,28 +244,86 @@ func (s *Server) watchRoute(p *engineProc) {
 			return
 		case <-t.C:
 		}
-		iface, gw, _, err := defaultRoute()
-		if err == nil && iface == p.iface && gw == p.gateway {
+		route, err := currentRoute(false)
+		if err == nil && !route.changedFrom(p.route) {
 			continue
 		}
+
 		s.mu.Lock()
-		if s.proc != p {
-			s.mu.Unlock()
-			return
-		}
-		s.logf("сеть изменилась (%s %s → %s %s), перезапуск движка", p.iface, p.gateway, iface, gw)
-		s.stopEngine()
-		if err == nil {
-			if lerr := s.launch(p.strategy); lerr != nil {
-				s.lastExit = "перезапуск после смены сети: " + lerr.Error()
-				s.logf("%s", s.lastExit)
-			}
-		} else {
-			s.lastExit = "движок остановлен: " + err.Error()
+		if s.proc == p {
+			s.logf("сеть изменилась, ожидаю восстановления стратегии %q", p.strategy)
+			s.stopEngine()
+			s.queueRecovery(p.strategy)
 		}
 		s.mu.Unlock()
 		return
 	}
+}
+
+type networkRecovery struct {
+	strategy string
+	cancel   context.CancelFunc
+}
+
+// queueRecovery is called after the old process has stopped, with s.mu held.
+func (s *Server) queueRecovery(strategy string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	recovery := &networkRecovery{strategy: strategy, cancel: cancel}
+	s.recovery = recovery
+	go s.recoverRoute(ctx, recovery)
+}
+
+// cancelRecovery is called with s.mu held before an explicit start, stop or daemon shutdown.
+func (s *Server) cancelRecovery() {
+	if s.recovery != nil {
+		s.recovery.cancel()
+		s.recovery = nil
+	}
+}
+
+func (s *Server) recoverRoute(ctx context.Context, recovery *networkRecovery) {
+	defer recovery.cancel()
+	retryRoute(ctx, waitForRecovery, func() (bool, bool) {
+		// Network discovery may take a moment. Let explicit commands cancel recovery during it.
+		route, err := currentRoute(true)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.recovery != recovery || ctx.Err() != nil {
+			return false, true
+		}
+		if err != nil {
+			s.lastExit = err.Error()
+			return false, false
+		}
+		if pids := foreignEngines(enginePath(s.RootDir)); len(pids) > 0 {
+			s.lastExit = "запущен другой движок utunws"
+			return true, false
+		}
+		if err := s.launchOnRoute(recovery.strategy, route); err != nil {
+			s.lastExit = "восстановление после смены сети: " + err.Error()
+			s.logf("%s", s.lastExit)
+			return true, false
+		}
+		s.recovery = nil
+		s.logf("обход восстановлен после смены сети")
+		return true, true
+	})
+}
+
+func currentRoute(resolveMAC bool) (routeSnapshot, error) {
+	iface, gateway, vpn, err := defaultRoute()
+	if err != nil {
+		return routeSnapshot{}, err
+	}
+	if link, err := net.InterfaceByName(iface); err != nil || link.Flags&net.FlagUp == 0 || link.Flags&net.FlagRunning == 0 {
+		return routeSnapshot{}, fmt.Errorf("сетевой интерфейс %s неактивен", iface)
+	}
+	gwMAC, err := neighborMAC(gateway, iface, resolveMAC)
+	if err != nil && resolveMAC {
+		return routeSnapshot{}, err
+	}
+	gw6, mac6 := gateway6(iface)
+	return routeSnapshot{iface: iface, gateway: gateway, gatewayMAC: gwMAC, gateway6: gw6, gateway6MAC: mac6, vpn: vpn}, nil
 }
 
 // cleanupStale removes what a crashed daemon may have left: our pf rules and our utunws.
@@ -343,9 +403,11 @@ func isTunnelIface(name string) bool {
 	return strings.HasPrefix(name, "utun") || strings.HasPrefix(name, "ppp") || strings.HasPrefix(name, "ipsec")
 }
 
-func neighborMAC(gateway string) (string, error) {
-	_ = exec.Command("/sbin/ping", "-c", "1", "-t", "1", gateway).Run() // fill the ARP cache
-	out, _ := exec.Command("/usr/sbin/arp", "-n", gateway).Output()
+func neighborMAC(gateway, iface string, refresh bool) (string, error) {
+	if refresh {
+		_ = exec.Command("/sbin/ping", "-c", "1", "-t", "1", gateway).Run()
+	}
+	out, _ := exec.Command("/usr/sbin/arp", "-n", "-i", iface, gateway).Output()
 	// "? (10.1.52.1) at 0:11:22:33:44:55 on en0 ifscope [ethernet]"
 	f := strings.Fields(string(out))
 	for i := 0; i+1 < len(f); i++ {
@@ -356,27 +418,32 @@ func neighborMAC(gateway string) (string, error) {
 	return "", fmt.Errorf("не удалось узнать MAC-адрес шлюза %s", gateway)
 }
 
-func gateway6MAC() string {
+func gateway6(iface string) (gateway, mac string) {
 	out, err := exec.Command("/sbin/route", "-n", "get", "-inet6", "default").Output()
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	var gw string
+	var routeIface string
 	for _, line := range strings.Split(string(out), "\n") {
-		if k, v, ok := strings.Cut(strings.TrimSpace(line), ":"); ok && k == "gateway" {
-			gw = strings.TrimSpace(v)
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), ":"); ok {
+			switch k {
+			case "gateway":
+				gateway = strings.TrimSpace(v)
+			case "interface":
+				routeIface = strings.TrimSpace(v)
+			}
 		}
 	}
-	if gw == "" {
-		return ""
+	if gateway == "" || routeIface != iface {
+		return "", ""
 	}
-	out, _ = exec.Command("/usr/sbin/ndp", "-n", gw).Output()
+	out, _ = exec.Command("/usr/sbin/ndp", "-n", gateway).Output()
 	for _, f := range strings.Fields(string(out)) {
 		if macAddr.MatchString(f) {
-			return f
+			return gateway, f
 		}
 	}
-	return ""
+	return gateway, ""
 }
 
 func waitInterface(name string, exited <-chan struct{}) error {
