@@ -213,6 +213,22 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 		writeJSON(w, app.GetStrategies(mode))
 	})
 
+	mux.HandleFunc("/api/protection", func(w http.ResponseWriter, r *http.Request) {
+		if !requirePost(w, r) {
+			return
+		}
+		action := r.URL.Query().Get("action")
+		if action != "start" && action != "stop" && action != "restart" {
+			badRequest(w, "Invalid protection action")
+			return
+		}
+		if err := app.SwitchProtection(action); err != nil {
+			serverError(w, err.Error())
+			return
+		}
+		writeJSON(w, map[string]string{"status": "ok"})
+	})
+
 	mux.HandleFunc("/api/zapret/start", func(w http.ResponseWriter, r *http.Request) {
 		if !requirePost(w, r) {
 			return

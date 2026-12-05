@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"sync"
 	"syscall"
 	"time"
@@ -93,10 +94,10 @@ const (
 	TPM_BOTTOMALIGN = 0x0020
 	TPM_LEFTALIGN   = 0x0000
 
-	ID_TRAY_OPEN          = 1001
-	ID_TRAY_EXIT          = 1002
-	ID_TRAY_TOGGLE_ZAPRET = 1003
-	ID_TRAY_TOGGLE_TG     = 1004
+	ID_TRAY_OPEN               = 1001
+	ID_TRAY_EXIT               = 1002
+	ID_TRAY_TOGGLE_PROTECTION  = 1003
+	ID_TRAY_RESTART_PROTECTION = 1004
 )
 
 type NOTIFYICONDATAW struct {
@@ -376,23 +377,17 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				procAppendMenuW.Call(hMenu, uintptr(MF_SEPARATOR), 0, 0)
 
 				if globalApp != nil {
-					var zapretLabel string
-					if globalApp.IsZapretRunning() {
-						zapretLabel = "Выключить Zapret"
-					} else {
-						zapretLabel = "Включить Zapret"
+					running := globalApp.IsZapretRunning() || globalApp.GetTGProxyStatus()
+					label := "Включить обход"
+					if running {
+						label = "Выключить обход"
 					}
-					zapretStr, _ := windows.UTF16PtrFromString(zapretLabel)
-					procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_TOGGLE_ZAPRET), uintptr(unsafe.Pointer(zapretStr)))
-
-					var tgLabel string
-					if globalApp.GetTGProxyStatus() {
-						tgLabel = "Выключить Telegram прокси"
-					} else {
-						tgLabel = "Включить Telegram прокси"
+					labelPtr, _ := windows.UTF16PtrFromString(label)
+					procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_TOGGLE_PROTECTION), uintptr(unsafe.Pointer(labelPtr)))
+					if running {
+						restartPtr, _ := windows.UTF16PtrFromString("Перезапустить выбранные компоненты")
+						procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_RESTART_PROTECTION), uintptr(unsafe.Pointer(restartPtr)))
 					}
-					tgStr, _ := windows.UTF16PtrFromString(tgLabel)
-					procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_TOGGLE_TG), uintptr(unsafe.Pointer(tgStr)))
 
 					procAppendMenuW.Call(hMenu, uintptr(MF_SEPARATOR), 0, 0)
 				}
@@ -413,9 +408,16 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			procShowWindow.Call(hwnd, uintptr(SW_RESTORE))
 			procSetForegroundWindow.Call(hwnd)
 			return 0
-		case ID_TRAY_TOGGLE_ZAPRET:
+		case ID_TRAY_TOGGLE_PROTECTION, ID_TRAY_RESTART_PROTECTION:
 			if globalApp != nil {
-				if !globalApp.IsZapretRunning() && globalApp.GetConfig().Zapret.Strategy == "" {
+				action := "start"
+				if cmdID == ID_TRAY_RESTART_PROTECTION {
+					action = "restart"
+				} else if globalApp.IsZapretRunning() || globalApp.GetTGProxyStatus() {
+					action = "stop"
+				}
+				cfg := globalApp.GetConfig()
+				if action != "stop" && cfg.App.LaunchZapret && cfg.Zapret.Strategy == "" {
 					procShowWindow.Call(hwnd, uintptr(SW_RESTORE))
 					procSetForegroundWindow.Call(hwnd)
 					if w := globalWebview; w != nil {
@@ -424,26 +426,16 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 					return 0
 				}
 				go func() {
-					if globalApp.IsZapretRunning() {
-						_ = globalApp.StopZapret()
-					} else {
-						_ = globalApp.StartZapret("")
+					if err := globalApp.SwitchProtection(action); err != nil {
+						message, _ := json.Marshal(err.Error())
+						if w := globalWebview; w != nil {
+							w.Dispatch(func() {
+								procShowWindow.Call(hwnd, uintptr(SW_RESTORE))
+								procSetForegroundWindow.Call(hwnd)
+								w.Eval("window.dispatchEvent(new CustomEvent('zapret-protection-error',{detail:" + string(message) + "}))")
+							})
+						}
 					}
-					time.Sleep(300 * time.Millisecond)
-					TriggerTrayUpdate()
-				}()
-			}
-			return 0
-		case ID_TRAY_TOGGLE_TG:
-			if globalApp != nil {
-				go func() {
-					if globalApp.GetTGProxyStatus() {
-						_ = globalApp.StopTGProxy()
-					} else {
-						_ = globalApp.StartTGProxy()
-					}
-					time.Sleep(300 * time.Millisecond)
-					TriggerTrayUpdate()
 				}()
 			}
 			return 0
