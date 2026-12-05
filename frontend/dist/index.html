@@ -78,7 +78,7 @@ html:not(.mac) #scr-main .hero{flex:1;min-height:0;justify-content:center;flex-d
   padding:0;background:none;border:0;border-radius:0;overflow:visible}
 html:not(.mac) #scr-main .hero::before{inset:-14px 0 -12px;background:radial-gradient(235px 118px at 50% 46%,rgba(var(--tone-rgb),.14),transparent 75%)}
 html:not(.mac) #scr-main .hero-ico{display:none}
-html:not(.mac) #scr-main .hero-txt{order:1;flex:none;text-align:center;max-width:100%;position:relative}
+html:not(.mac) #scr-main .hero-txt{order:1;flex:none;text-align:center;max-width:100%;min-height:38px;position:relative}
 html:not(.mac) #scr-main .hero-txt p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:54ch}
 html:not(.mac) #btn-master{align-self:center;display:grid;place-items:center;min-width:0;
   width:clamp(72px,29vh,104px);height:clamp(72px,29vh,104px);padding:0;border-radius:50%;
@@ -125,17 +125,15 @@ html:not(.mac) #scr-main .bottom-panel{display:flex;flex-direction:column;gap:8p
 .mac #more{margin-top:auto}
 html:not(.mac) #more{display:none}
 .main-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;position:relative;
-  border:1px solid #7778a94d;border-radius:22px;background:#1a1b29d9;
-  background:linear-gradient(152deg,#67688d38,#2d304a69 36%,#1b1d30b0 83%);
-  box-shadow:inset 0 1px 0 #ffffff1f,inset 0 -1px 0 #ffffff08,0 7px 22px #090a116b;
-  backdrop-filter:blur(16px) saturate(155%)}
+  border:1px solid var(--border);border-radius:14px;background:var(--card)}
 .main-nav button{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;
-  min-width:0;min-height:37px;padding:4px 8px;border:1px solid transparent;border-radius:16px;
+  min-width:0;min-height:37px;padding:4px 8px;border:1px solid transparent;border-radius:9px;
   background:transparent;color:var(--text-2);font-size:11.5px;font-weight:650;cursor:pointer;white-space:nowrap;
   transition:background .22s,border-color .22s,color .22s,transform .17s}
 .main-nav button:hover,.main-nav button:focus-visible{color:var(--text);border-color:#8e88fc52;background:#625bf629}
 .main-nav button:active{transform:scale(.96)}
-.main-nav .ico{width:15px;height:15px;color:var(--indigo-text)}
+.main-nav .ico{width:15px;height:15px;color:var(--muted);transition:color .22s}
+.main-nav button:is(:hover,:focus-visible) .ico{color:var(--indigo-text)}
 .main-nav .nbadge{position:absolute;top:3px;right:4px;min-width:7px;height:7px;padding:0}
 @media (max-width:660px){.main-nav button{flex-direction:column;gap:3px;min-height:42px;padding-inline:1px;font-size:10px}}
 .mac .zapret-win-caption,html:not(.mac) .zapret-mac-caption{display:none}
@@ -1104,9 +1102,12 @@ function render() {
     const state = protectionError ? (on ? 'partial' : 'error') : complete ? 'on' : on ? 'partial' : 'off';
     setAttr($('#hero'), 'data-state', state);
     copy[0] = ({ on: 'Обход включён', partial: 'Работает частично', off: 'Обход выключен', error: 'Ошибка запуска' })[state];
-    copy[1] = protectionError || (choices.length ? choices.map(k => k === 'z' ? 'Zapret' : 'Telegram').join(' и ') : 'Выберите компоненты в настройках запуска');
+    copy[1] = protectionError || (choices.length ? '' : 'Выберите компоненты в настройках запуска');
   }
-  setText($('#hero-title'), copy[0]); setText($('#hero-desc'), copy[1]);
+  setText($('#hero-title'), copy[0]);
+  const heroDesc = $('#hero-desc');
+  setText(heroDesc, copy[1]);
+  heroDesc.hidden = !copy[1];
   const mb = $('#btn-master'), anyOn = S.z === 'on' || S.t === 'on';
   mb.classList.toggle('btn-danger', anyOn && !pend && !searching); mb.classList.toggle('btn-primary', !anyOn || pend || searching);
   mb.classList.toggle('is-pending', pend && !searching); mb.disabled = searching || protectionBusy;
