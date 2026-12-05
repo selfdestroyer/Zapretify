@@ -106,10 +106,7 @@ func (s *Server) Start(host string, port int, secret string, cfproxy bool, h2 bo
 		dcPool[dc] = []string{ip}
 	}
 
-	cfDomains := defaultCFProxyDomains()
-	if len(cfUserDomains) > 0 {
-		cfDomains = appendUniqueDomains(cfDomains, cfUserDomains...)
-	}
+	cfDomains := appendUniqueDomains(nil, cfUserDomains...)
 
 	cfg := &Config{
 		Host:                         host,

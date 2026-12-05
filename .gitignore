@@ -48,3 +48,6 @@ config.json.bad
 !bin/zapret2/*/bin/*.dll
 !bin/zapret2/*/bin/*.sys
 !bin/zapret2/*/bin/*.bin
+
+# Local Cloudflare route configuration
+/telegram-routes.local.txt

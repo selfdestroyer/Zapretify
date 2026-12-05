@@ -443,10 +443,19 @@ func (a *App) StartTGProxy() error {
 		cfg.TGProxy.CFProxy,
 		cfg.TGProxy.H2,
 		cfg.TGProxy.CFWorkerDomain,
-		cfg.TGProxy.CFUserDomain,
+		tgproxy.CloudflareDomains(a.appDir, cfg.TGProxy.CFUserDomain),
 		cfg.TGProxy.ForceTestDC,
 		cfg.TGProxy.CFTransport,
 	)
+}
+
+func (a *App) TGProxyDomains() []string {
+	cfg := a.cfg.Clone().TGProxy
+	domains := append([]string{}, cfg.CFWorkerDomain...)
+	if cfg.CFProxy {
+		domains = append(domains, tgproxy.CloudflareDomains(a.appDir, cfg.CFUserDomain)...)
+	}
+	return domains
 }
 
 func (a *App) StopTGProxy() error {
