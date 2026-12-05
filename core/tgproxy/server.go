@@ -106,7 +106,7 @@ func (s *Server) Start(host string, port int, secret string, cfproxy bool, h2 bo
 		dcPool[dc] = []string{ip}
 	}
 
-	cfDomains := appendUniqueDomains(nil, cfUserDomains...)
+	cfDomains := CloudflareDomains(cfUserDomains)
 
 	cfg := &Config{
 		Host:                         host,
