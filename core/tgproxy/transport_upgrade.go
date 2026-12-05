@@ -85,7 +85,8 @@ func dialCloudflare(ctx context.Context, cfg *Config, domain string, dial cloudf
 	if cfg.cfTransport == "ws" {
 		return dial(ctx, "ws")
 	}
-	if cfg.cfTransport == "auto" {
+	auto := cfg.cfTransport == "auto" || cfg.cfTransport == ""
+	if auto {
 		cfg.cfproxyMu.RLock()
 		until := cfg.cfTLSUntil[domain]
 		cfg.cfproxyMu.RUnlock()
@@ -94,7 +95,7 @@ func dialCloudflare(ctx context.Context, cfg *Config, domain string, dial cloudf
 		}
 	}
 	ws, resp, err := dial(ctx, "wss")
-	if cfg.cfTransport == "auto" && ctx.Err() == nil && isTimeoutError(err) {
+	if auto && ctx.Err() == nil && isTimeoutError(err) {
 		closeResponse(resp)
 		cfg.cfproxyMu.Lock()
 		if cfg.cfTLSUntil == nil {

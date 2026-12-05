@@ -14,7 +14,7 @@ import (
 	"zapretify/core/logger"
 )
 
-const Version = "2.0.4"
+const Version = "2.0.5"
 const DefaultGithubRepo = "selfdestroyer/Zapretify"
 
 var (
@@ -255,7 +255,7 @@ func DefaultConfig() *Config {
 			IPSetFilter:      false,
 		},
 		TGProxy: TGProxyConfig{
-			CFTransport:    "wss",
+			CFTransport:    "auto",
 			Enabled:        false,
 			Autostart:      false,
 			Host:           "127.0.0.1",

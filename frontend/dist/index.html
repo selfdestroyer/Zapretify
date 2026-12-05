@@ -1434,12 +1434,12 @@ const svcInstalled = () => svcState === 'RUNNING' || svcState === 'STOPPED';
 const CFG = {
   z: () => ({ engine: appConfig.zapret.engine_mode || 'combined', ws: appConfig.zapret.youtube_ws_mode || 'ws-disorder', strategy: appConfig.zapret.strategy, boot: !!appConfig.zapret.boot_start, service: !!(appConfig.zapret.autostart_service || appConfig.zapret.service_mode) || svcInstalled(),
     game: appConfig.zapret.game_filter_mode || 'disabled', tcp: appConfig.zapret.game_filter_tcp || '1024-65535', udp: appConfig.zapret.game_filter_udp || '1024-65535', ipset: appConfig.zapret.ipset_mode || 'none' }),
-  t: () => ({ transport: appConfig.tg_proxy.cf_transport || 'wss', port: String(appConfig.tg_proxy.port || 1443), secret: appConfig.tg_proxy.secret || '', autostart: !!appConfig.tg_proxy.autostart }),
+  t: () => ({ transport: appConfig.tg_proxy.cf_transport || 'auto', port: String(appConfig.tg_proxy.port || 1443), secret: appConfig.tg_proxy.secret || '', autostart: !!appConfig.tg_proxy.autostart }),
   a: () => ({ autostart_app: !!appConfig.app.autostart_app, start_minimized: !!appConfig.app.start_minimized, auto_update_assets: !!appConfig.app.auto_update_assets }),
 };
 const DEFAULTS = {
   z: () => ({ engine: 'combined', ws: 'ws-disorder', strategy: 'general', service: false, game: 'disabled', tcp: '1024-65535', udp: '1024-65535', ipset: 'none' }),
-  t: () => ({ transport: 'wss', port: '1443', secret: D.vals.secret, autostart: false }),
+  t: () => ({ transport: 'auto', port: '1443', secret: D.vals.secret, autostart: false }),
   a: () => ({ autostart_app: false, start_minimized: false, auto_update_assets: true }),
 };
 const SCHEMA = {
