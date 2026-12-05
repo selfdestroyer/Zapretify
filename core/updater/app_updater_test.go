@@ -1,6 +1,11 @@
 package updater
 
-import "testing"
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestPickAsset(t *testing.T) {
 	assets := []ReleaseAsset{
@@ -19,5 +24,45 @@ func TestPickAsset(t *testing.T) {
 	// A Windows-only release (1.4.x) has nothing for macOS: the UI opens the release page.
 	if a := pickAsset(assets[3:], "darwin"); a != nil {
 		t.Fatalf("darwin without dmg: %+v", a)
+	}
+}
+
+func TestWindowsUpdateIgnoresOtherPlatformsAndChecksAllPages(t *testing.T) {
+	asset := func(name string) ReleaseAsset {
+		return ReleaseAsset{Name: name, BrowserDownloadURL: "https://github.com/download/" + name}
+	}
+	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var releases []GithubRelease
+		switch r.URL.Query().Get("page") {
+		case "1":
+			w.Header().Set("Link", `<https://api.github.com/releases?page=2>; rel="next"`)
+			releases = []GithubRelease{
+				{TagName: "v9.0.0", Assets: []ReleaseAsset{asset("Zapretify-macOS-v9.0.0.dmg"), asset("sources.zip")}},
+				{TagName: "v10.0.0", Prerelease: true, Assets: []ReleaseAsset{asset("Zapretify-Setup-v10.0.0.exe")}},
+				{TagName: "v8.0.0", Draft: true, Assets: []ReleaseAsset{asset("Zapretify-Setup-v8.0.0.exe")}},
+			}
+		case "2":
+			releases = []GithubRelease{
+				{TagName: "v8.0.0", Assets: []ReleaseAsset{asset("Zapretify-Setup-v2.1.7.exe"), asset("Zapretify-macOS-v8.0.0.dmg")}},
+				{TagName: "v2.1.8", Assets: []ReleaseAsset{asset("Zapretify-Portable-v2.1.8.zip"), asset("Zapretify-Setup-v2.1.8.exe")}},
+			}
+		default:
+			http.Error(w, "unexpected page", http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(releases)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	got, err := checkWindowsUpdate(t.Context(), srv.Client(), srv.URL, "selfdestroyer/Zapretify", "2.1.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Available || got.LatestVersion != "2.1.8" || got.DownloadURL != asset("Zapretify-Setup-v2.1.8.exe").BrowserDownloadURL {
+		t.Fatalf("unexpected result: %+v", got)
+	}
+	got, err = checkWindowsUpdate(t.Context(), srv.Client(), srv.URL, "selfdestroyer/Zapretify", "2.1.8")
+	if err != nil || got.Available {
+		t.Fatalf("current version received an update: %+v, %v", got, err)
 	}
 }
