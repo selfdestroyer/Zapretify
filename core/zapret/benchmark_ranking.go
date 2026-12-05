@@ -77,8 +77,9 @@ func sortBenchmarkScores(scores []StrategyScore, advanced bool) {
 			if a.BreaksControl != b.BreaksControl {
 				return !a.BreaksControl
 			}
-			if a.Reliability != b.Reliability {
-				return a.Reliability > b.Reliability
+			aRating, bRating := benchmarkRating(a), benchmarkRating(b)
+			if aRating != bRating {
+				return aRating > bRating
 			}
 		}
 		if a.SuccessCount != b.SuccessCount {
@@ -89,4 +90,12 @@ func sortBenchmarkScores(scores []StrategyScore, advanced bool) {
 	for i := range scores {
 		scores[i].Rank = i + 1
 	}
+}
+
+// Video can break a close tie. QUIC only reports UDP reachability: browsers can use TCP.
+func benchmarkRating(score StrategyScore) float64 {
+	if score.YouTube == nil || score.YouTube.Video.State != "ok" {
+		return score.Reliability
+	}
+	return score.Reliability + min(score.YouTube.Video.Mbps/10, 1)*0.07
 }

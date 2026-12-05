@@ -704,7 +704,16 @@ func (a *App) GetSingleBenchmarkStatus() SingleBenchmarkStatus {
 	return a.benchStatus
 }
 
-func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
+func (a *App) StartAutoBenchmark(method, targetGroup, sampleURL string) error {
+	var video *zapret.VideoBenchmark
+	if runtime.GOOS == "windows" && targetGroup != "blockcheck" {
+		var err error
+		video, err = zapret.NewVideoBenchmark(sampleURL)
+		if err != nil {
+			return err
+		}
+	}
+
 	a.engineFilesMu.Lock()
 	defer a.engineFilesMu.Unlock()
 	if a.autoBenchmarkActive {
@@ -736,7 +745,7 @@ func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
 		return err
 	}
 	time.Sleep(300 * time.Millisecond)
-	err := zapret.StartAutoBenchmark(a.runner, strategies, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, a.cloudflareBenchmark(), func() {
+	err := zapret.StartAutoBenchmark(a.runner, strategies, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, a.cloudflareBenchmark(), video, func() {
 		a.engineFilesMu.Lock()
 		defer a.engineFilesMu.Unlock()
 		a.autoBenchmarkActive = false

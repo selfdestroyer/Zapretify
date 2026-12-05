@@ -405,10 +405,10 @@
             </label>
 
             <label class="checkbox-row">
-              <input type="checkbox" id="chk-service" />
+              <input type="checkbox" id="chk-service" disabled />
               <div class="checkbox-label">
                 <span>Установить системную службу Zapret</span>
-                <span class="checkbox-sublabel">Автономный запуск в фоне до авторизации пользователя</span>
+                <span class="checkbox-sublabel">Для ранее выбранной стратегии Zapret 1</span>
               </div>
             </label>
           </div>
@@ -481,7 +481,9 @@
             document.getElementById('chk-autostart').checked = data.has_autostart;
           }
           if (typeof data.has_service === 'boolean') {
-            document.getElementById('chk-service').checked = data.has_service;
+            const service = document.getElementById('chk-service');
+            service.disabled = false;
+            service.checked = data.has_service;
           }
         } else {
           document.getElementById('hdr-badge').innerText = `v${data.version} Setup`;

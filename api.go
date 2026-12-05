@@ -380,7 +380,17 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"status": "error", "error": "Invalid benchmark targets. Allowed: all, yt_discord, blockcheck"})
 			return
 		}
-		err := app.StartAutoBenchmark(method, targets)
+		var options struct {
+			VideoSample string `json:"video_sample"`
+		}
+		if r.ContentLength != 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, 12<<10)
+			if err := json.NewDecoder(r.Body).Decode(&options); err != nil {
+				badRequest(w, "Не удалось прочитать параметры подбора")
+				return
+			}
+		}
+		err := app.StartAutoBenchmark(method, targets, options.VideoSample)
 		if err != nil {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"status": "error", "error": err.Error()})
 			return
