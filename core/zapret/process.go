@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"zapretify/core/config"
 	"zapretify/core/logger"
 	"zapretify/core/platform"
 )
@@ -181,8 +182,12 @@ func (p *ProcessRunner) Start(
 		return fmt.Errorf("unknown strategy: %s", strategyID)
 	}
 
-	args := BuildArgs(strat.RawArgs, binDir, listsDir, gameFilterMode, gameTCPRange, gameUDPRange)
-	winwsExe := filepath.Join(binDir, "winws.exe")
+	youtubeWS := ""
+	if strat.UsesZapret2() {
+		youtubeWS = config.Get().Clone().Zapret.YouTubeWSMode
+	}
+	winwsExe, workDir, args := strat.processCommand(binDir, listsDir, gameFilterMode, gameTCPRange, gameUDPRange, youtubeWS)
+	exeName := filepath.Base(winwsExe)
 
 	p.mu.Lock()
 	if p.cmd != nil && p.cmd.Process != nil {
@@ -194,7 +199,7 @@ func (p *ProcessRunner) Start(
 	if factory == nil {
 		factory = defaultCommand
 	}
-	cmd := factory(winwsExe, args, binDir)
+	cmd := factory(winwsExe, args, workDir)
 	platform.HideWindow(cmd)
 
 	p.resetTail()
@@ -211,7 +216,7 @@ func (p *ProcessRunner) Start(
 	p.emitLog(fmt.Sprintf("Запуск Zapret [%s]...", strat.Name))
 	if err := cmd.Start(); err != nil {
 		p.mu.Unlock()
-		p.emitLog(fmt.Sprintf("Ошибка запуска winws.exe: %v", err))
+		p.emitLog(fmt.Sprintf("Ошибка запуска %s: %v", exeName, err))
 		return err
 	}
 
@@ -252,12 +257,12 @@ func (p *ProcessRunner) Start(
 
 	select {
 	case <-done:
-		msg := "winws.exe завершился сразу после запуска"
+		msg := exeName + " завершился сразу после запуска"
 		tail := p.lastOutput()
 		if strings.Contains(tail, "already running with the same filter") {
 			// Свои процессы и службу StartZapret уже остановил: значит, это winws из другой папки
 			// (другая копия Zapret, GoodbyeDPI-подобная программа). Без согласия пользователя его не трогаем.
-			msg = "уже запущен другой winws.exe с тем же фильтром (другая копия Zapret или похожая программа). " +
+			msg = "уже запущен другой " + exeName + " с тем же фильтром (другая копия Zapret или похожая программа). " +
 				"Закройте её или нажмите «Диагностика и сброс» → «Завершить Zapret»"
 		} else if tail != "" {
 			msg += ": " + tail
@@ -308,12 +313,13 @@ func CleanupOrphans(binDir string) {
 		logger.Log("[Zapret] PID %d из winws.pid не найден или недоступен (%v). Пропуск.", pid, err)
 		return
 	}
-	if !platform.SamePath(img, filepath.Join(binDir, "winws.exe")) {
+	if !platform.SamePath(img, filepath.Join(binDir, "winws.exe")) &&
+		!platform.SamePath(img, filepath.Join(zapret2Dir(binDir), "bin", "winws2.exe")) {
 		logger.Log("[Zapret] PID %d из winws.pid принадлежит другому процессу (%s). Пропуск.", pid, img)
 		return
 	}
 
-	logger.Log("[Zapret] Обнаружен незавершенный winws.exe (PID %d) от предыдущего сеанса. Завершение процесса...", pid)
+	logger.Log("[Zapret] Обнаружен незавершенный %s (PID %d) от предыдущего сеанса. Завершение процесса...", filepath.Base(img), pid)
 	if err := platform.TerminateProcess(pid); err != nil {
 		logger.Log("[Zapret] Не удалось завершить PID %d: %v", pid, err)
 	}

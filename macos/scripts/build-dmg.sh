@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT="$ROOT/dist/macos"
 APP="$OUT/Zapretify.app"
-VERSION=$(sed -n 's/^const Version = "\(.*\)"/\1/p' "$ROOT/core/config/config.go")
+VERSION=$(sed -n 's/^const Version = "\(.*\)"/\1/p' "$ROOT/core/config/version_darwin.go")
 DMG="$ROOT/dist/Zapretify-macOS-v$VERSION.dmg"
 DMGBUILD_VERSION=1.6.7
 
@@ -21,10 +21,10 @@ xcrun swiftc -O "$ROOT/macos/app/dmg-background.swift" -o "$BG/render"
 
 echo "== dmgbuild $DMGBUILD_VERSION"
 VENV="$OUT/.venv"
-[[ -x "$VENV/bin/dmgbuild" ]] || { python3 -m venv "$VENV" && "$VENV/bin/pip" install -q "dmgbuild==$DMGBUILD_VERSION"; }
+[[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import dmgbuild" || { python3 -m venv "$VENV" && "$VENV/bin/python" -m pip install -q "dmgbuild==$DMGBUILD_VERSION"; }
 
 rm -f "$DMG"
-"$VENV/bin/dmgbuild" -s "$ROOT/macos/scripts/dmg-settings.py" -D app="$APP" -D bg="$BG/bg.png" "Zapretify" "$DMG"
+"$VENV/bin/python" -m dmgbuild -s "$ROOT/macos/scripts/dmg-settings.py" -D app="$APP" -D bg="$BG/bg.png" "Zapretify" "$DMG"
 codesign -s - -f "$DMG"
 rm -rf "$BG"
 hdiutil verify "$DMG" >/dev/null

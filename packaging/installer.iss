@@ -1,6 +1,6 @@
 ; Inno Setup Script for Zapretify
 #define MyAppName "Zapretify"
-#define MyAppVersion "1.5.0"
+#define MyAppVersion "2.1.7"
 #define MyAppPublisher "selfdestroyer"
 #define MyAppURL "https://github.com/selfdestroyer/Zapretify"
 #define MyAppExeName "Zapretify.exe"
@@ -32,7 +32,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "autostart"; Description: "Запускать Zapretify при входе в систему (в трее)"; GroupDescription: "Автозапуск:"
-Name: "install_service"; Description: "Установить Zapret как системную службу Windows (100% бесшовный запуск без UAC)"; GroupDescription: "Системная служба:"
 
 [Files]
 Source: "..\Zapretify.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -51,8 +50,6 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-; Optional service installation during setup
-Filename: "{app}\bin\winws.exe"; Parameters: "--service --wf-tcp=80,443,2053,2083,2087,2096,8443 --wf-udp=443,19294-19344,50000-50100 --filter-udp=443 --hostlist=""{app}\lists\list-general.txt"" --dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fake-quic=""{app}\bin\quic_initial_www_google_com.bin"""; Flags: runhidden; Tasks: install_service
 ; Launch application at the end of installation
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"zapretify/core/config"
 	"zapretify/core/logger"
+	"zapretify/core/macdaemon"
 	"zapretify/core/platform"
 	"zapretify/core/tgproxy"
 	"zapretify/core/updater"
@@ -33,11 +35,15 @@ type SingleBenchmarkStatus struct {
 }
 
 type App struct {
-	ctx          context.Context
-	appDir       string
-	binDir       string
-	listsDir     string
-	shutdownOnce sync.Once
+	ctx                 context.Context
+	appDir              string
+	binDir              string
+	listsDir            string
+	shutdownOnce        sync.Once
+	protectionMu        sync.Mutex
+	engineFilesMu       sync.Mutex
+	autoBenchmarkActive bool
+	shuttingDown        bool
 
 	cfg      *config.Config
 	runner   zapret.Engine
@@ -58,6 +64,7 @@ type AssetSyncStatus struct {
 	Auto    bool                        `json:"auto"` // started by the application on launch, not by the user
 	Summary *updater.AssetUpdateSummary `json:"summary,omitempty"`
 	Error   string                      `json:"error,omitempty"`
+	Engine  *EngineBundleStatus         `json:"engine,omitempty"`
 }
 
 // startupAssetSyncDelay lets autostarted services settle before the bases are downloaded.
@@ -102,18 +109,12 @@ func (a *App) startup(ctx context.Context) {
 
 	// Clean up any orphan winws process left over from a previous unexpected crash
 	zapret.CleanupOrphans(a.binDir)
+	a.recoverEngineBundle()
 
-	// Autostart services ONLY if explicitly configured by user
 	cfg := a.cfg.Clone()
-	if cfg.TGProxy.Autostart {
-		if err := a.StartTGProxy(); err != nil {
-			logger.Log("[App] Автозапуск Telegram прокси не удался: %v", err)
-		}
-	}
-	if cfg.Zapret.AutostartService && cfg.Zapret.ServiceMode {
-		if err := a.StartZapret(cfg.Zapret.Strategy); err != nil {
-			logger.Log("[App] Автозапуск Zapret не удался: %v", err)
-		}
+	startZapret, startTelegram := startupComponents(cfg, runtime.GOOS)
+	if err := a.startProtectionComponents(cfg, startZapret, startTelegram); err != nil {
+		logger.Log("[App] Автозапуск компонентов: %v", err)
 	}
 
 	// The real autostart registration (scheduled task / Run key) may have been created by the
@@ -169,22 +170,45 @@ func (a *App) SaveConfig(cfg *config.Config) error {
 }
 
 // Zapret
-func (a *App) GetStrategies() []zapret.Strategy {
+func (a *App) GetStrategies(engineMode string) []zapret.Strategy {
 	if a.registry == nil {
 		return nil
 	}
-	return a.registry.List()
+	catalog := a.registry.List()
+	strategies := make([]zapret.Strategy, 0, len(catalog))
+	for _, strategy := range catalog {
+		if strategy.SupportsEngine(engineMode) && platformSupportsStrategy(strategy) {
+			strategies = append(strategies, strategy)
+		}
+	}
+	return strategies
 }
 
 func (a *App) IsValidStrategy(id string) bool {
+	return a.isStrategyForEngine(id, a.cfg.Clone().Zapret.EngineMode)
+}
+
+func (a *App) isStrategyForEngine(id, engineMode string) bool {
 	if id == "" {
 		return true
 	}
 	if a.registry == nil {
 		return true
 	}
-	_, ok := a.registry.Find(id)
-	return ok
+	strategy, ok := a.registry.Find(id)
+	return ok && strategy.SupportsEngine(engineMode) && platformSupportsStrategy(*strategy)
+}
+
+func platformSupportsStrategy(strategy zapret.Strategy) bool {
+	return runtime.GOOS != "darwin" || macdaemon.SupportsStrategy(strategy)
+}
+
+// Protection requested can be true while the macOS daemon is waiting for the network.
+func (a *App) zapretRequested() bool {
+	if status, ok := a.runner.(interface{ ProtectionRequested() bool }); ok {
+		return status.ProtectionRequested()
+	}
+	return a.IsZapretRunning()
 }
 
 func (a *App) GetZapretStatus() map[string]interface{} {
@@ -196,8 +220,20 @@ func (a *App) GetZapretStatus() map[string]interface{} {
 	}
 
 	isRunning := svcState == "RUNNING" || procRunning
+	activeStrategy := ""
+	if procRunning {
+		activeStrategy = a.runner.GetActiveStrategy()
+	} else if svcState == "RUNNING" && a.registry != nil {
+		for _, strategy := range a.registry.List() {
+			if strategy.Name == stratName {
+				activeStrategy = strategy.ID
+				break
+			}
+		}
+	}
 
 	return map[string]interface{}{
+		"active_strategy":   activeStrategy,
 		"is_running":        isRunning,
 		"service_state":     svcState,
 		"service_strategy":  stratName,
@@ -218,23 +254,28 @@ func (a *App) IsZapretRunning() bool {
 	return svcState == "RUNNING" || procRunning
 }
 
+var errZapretStrategyRequired = errors.New("сначала подберите или выберите стратегию Zapret")
+
 func (a *App) StartZapret(strategyID string) error {
-	if a.isBenchmarkRunning() {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	if a.autoBenchmarkActive || a.isBenchmarkRunning() {
 		return fmt.Errorf("идёт тестирование стратегий — дождитесь его завершения")
 	}
+	return a.startZapret(strategyID)
+}
 
+func (a *App) startZapret(strategyID string) error {
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
-		// A stale/unknown strategy ID in config.json must not prevent starting.
-		if a.registry != nil {
-			if _, ok := a.registry.Find(strategyID); !ok {
-				if def, ok := a.registry.Default(); ok {
-					logger.Log("[Zapret] Стратегия '%s' из конфигурации не найдена. Используется '%s'.", strategyID, def.ID)
-					strategyID = def.ID
-				}
-			}
-		}
+	}
+	if strategyID == "" {
+		return errZapretStrategyRequired
+	}
+
+	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+		return fmt.Errorf("стратегия недоступна для выбранного ядра: %s", strategyID)
 	}
 
 	logger.Log("[Zapret] Запуск стратегии '%s' (service_mode=%v)...", strategyID, cfg.Zapret.ServiceMode)
@@ -248,52 +289,17 @@ func (a *App) StartZapret(strategyID string) error {
 	}
 
 	if cfg.Zapret.ServiceMode {
-		status, installedStrategy, _ := zapret.GetServiceStatus()
-		logger.Log("[Zapret] Текущее состояние службы SCM: %s", status)
-
-		// The service has its strategy baked into its command line. If another strategy was
-		// requested, the service must be reinstalled, otherwise the choice would be silently ignored.
-		if (status == "RUNNING" || status == "STOPPED") && a.registry != nil && platform.IsAdmin() {
-			if strat, ok := a.registry.Find(strategyID); ok && installedStrategy != "" && installedStrategy != strat.Name {
-				logger.Log("[Zapret] Служба установлена со стратегией '%s', запрошена '%s'. Переустановка службы...", installedStrategy, strat.Name)
-				if err := zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP); err == nil {
-					logger.Log("[Zapret] Служба переустановлена с новой стратегией.")
-					return nil
-				} else {
-					logger.Log("[Zapret] Не удалось переустановить службу: %v", err)
-				}
-			}
-		}
-
-		if status == "RUNNING" {
-			logger.Log("[Zapret] Служба уже активна.")
-			return nil
-		}
-		if status == "STOPPED" {
-			err := zapret.StartService(a.binDir)
-			if err == nil {
-				logger.Log("[Zapret] Служба Windows SCM успешно запущена.")
+		status, _, _ := zapret.GetServiceStatus()
+		matches := zapret.ServiceSettingsMatch(strategyID, a.binDir, a.listsDir, cfg.Zapret)
+		if matches {
+			if status == "RUNNING" {
 				return nil
 			}
-			logger.Log("[Zapret] Ошибка старта существующей службы: %v. Попытка переустановки...", err)
-			if platform.IsAdmin() {
-				err = zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
-				if err == nil {
-					logger.Log("[Zapret] Служба переустановлена и запущена.")
-					return nil
-				}
-				logger.Log("[Zapret] Ошибка установки службы: %v", err)
+			if status == "STOPPED" {
+				return zapret.StartService(a.binDir)
 			}
 		}
-		if status == "NOT_INSTALLED" && platform.IsAdmin() {
-			err := zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
-			if err == nil {
-				logger.Log("[Zapret] Служба установлена и запущена.")
-				return nil
-			}
-			logger.Log("[Zapret] Ошибка установки новой службы: %v", err)
-		}
-		logger.Log("[Zapret] Служба недоступна или завершилась с ошибкой. Откат на переносимый процесс runner...")
+		return zapret.InstallService(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
 	}
 
 	// Portable process runner
@@ -305,7 +311,7 @@ func (a *App) StartZapret(strategyID string) error {
 	// Тогда новый winws сразу завершается с «already running with the same filter». StopService
 	// останавливает службу и завершает только winws.exe из a.binDir; чужие копии не трогаются.
 	if err := zapret.StopService(a.binDir); err != nil {
-		logger.Log("[Zapret] Не удалось освободить фильтр перед запуском: %v", err)
+		return fmt.Errorf("не удалось остановить службу перед запуском: %w", err)
 	}
 	err := a.runner.Start(strategyID, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP)
 	if err != nil {
@@ -317,12 +323,21 @@ func (a *App) StartZapret(strategyID string) error {
 }
 
 func (a *App) StopZapret() error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	return a.stopZapret()
+}
+
+func (a *App) stopZapret() error {
 	logger.Log("[Zapret] Запрос остановки...")
 	if a.runner != nil {
-		_ = a.runner.Stop()
+		if err := a.runner.Stop(); err != nil && runtime.GOOS == "darwin" {
+			return err
+		}
 	}
-	_ = zapret.StopService(a.binDir)
-	time.Sleep(200 * time.Millisecond)
+	if err := zapret.StopService(a.binDir); err != nil {
+		return err
+	}
 	logger.Log("[Zapret] Остановка завершена.")
 	return nil
 }
@@ -359,6 +374,10 @@ func (a *App) ForceKillZapret() error {
 // Shutdown гарантированно и полностью останавливает Zapret, WinDivert, Telegram Proxy и все зависимости
 func (a *App) Shutdown() {
 	a.shutdownOnce.Do(func() {
+		a.engineFilesMu.Lock()
+		defer a.engineFilesMu.Unlock()
+		a.shuttingDown = true
+
 		logger.Log("[App] ===================================================")
 		logger.Log("[App] Завершение работы: остановка Zapret, tg-ws-proxy и всех зависимостей...")
 
@@ -424,9 +443,22 @@ func (a *App) ResetDrivers() error {
 }
 
 func (a *App) InstallZapretService(strategyID string) error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
+	}
+	if strategyID == "" {
+		return errZapretStrategyRequired
+	}
+	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+		return fmt.Errorf("стратегия недоступна для выбранного ядра: %s", strategyID)
+	}
+	if a.runner != nil {
+		if err := a.runner.Stop(); err != nil {
+			return err
+		}
 	}
 	_ = zapret.SetIPSetMode(a.listsDir, cfg.Zapret.IPSetMode)
 	if !platform.IsAdmin() {
@@ -436,6 +468,8 @@ func (a *App) InstallZapretService(strategyID string) error {
 }
 
 func (a *App) RemoveZapretService() error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
 	if !platform.IsAdmin() {
 		return platform.RunAsAdmin("--remove-service")
 	}
@@ -457,7 +491,17 @@ func (a *App) StartTGProxy() error {
 		cfg.TGProxy.CFWorkerDomain,
 		cfg.TGProxy.CFUserDomain,
 		cfg.TGProxy.ForceTestDC,
+		cfg.TGProxy.CFTransport,
 	)
+}
+
+func (a *App) TGProxyDomains() []string {
+	cfg := a.cfg.Clone().TGProxy
+	domains := append([]string{}, cfg.CFWorkerDomain...)
+	if cfg.CFProxy {
+		domains = append(domains, tgproxy.CloudflareDomains(cfg.CFUserDomain)...)
+	}
+	return domains
 }
 
 func (a *App) StopTGProxy() error {
@@ -523,15 +567,20 @@ func (a *App) snapshotZapretState() zapretState {
 	svcState, _, _ := zapret.GetServiceStatus()
 	st.serviceRunning = svcState == "RUNNING"
 	if a.runner != nil {
-		st.procRunning = a.runner.IsRunning()
+		if status, ok := a.runner.(interface{ ProtectionRequested() bool }); ok {
+			st.procRunning = status.ProtectionRequested()
+		} else {
+			st.procRunning = a.runner.IsRunning()
+		}
 		st.strategy = a.runner.GetActiveStrategy()
 	}
 	return st
 }
 
 // restoreZapretState brings back the protection that was active before a benchmark stopped it.
+// Caller holds engineFilesMu so a repair cannot race with benchmark cleanup.
 func (a *App) restoreZapretState(st zapretState) {
-	if !st.serviceRunning && !st.procRunning {
+	if a.shuttingDown || (!st.serviceRunning && !st.procRunning) {
 		return
 	}
 	logger.Log("[Benchmark] Восстановление Zapret, который работал до тестирования...")
@@ -541,7 +590,7 @@ func (a *App) restoreZapretState(st zapretState) {
 		}
 		return
 	}
-	if err := a.StartZapret(st.strategy); err != nil {
+	if err := a.startZapret(st.strategy); err != nil {
 		logger.Log("[Benchmark] Не удалось восстановить Zapret: %v", err)
 	}
 }
@@ -550,6 +599,9 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 	cfg := a.cfg.Clone()
 	if strategyID == "" {
 		strategyID = cfg.Zapret.Strategy
+	}
+	if !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+		return zapret.BenchmarkResult{}, fmt.Errorf("стратегия недоступна для выбранного ядра: %s", strategyID)
 	}
 	if method == "" {
 		method = "all"
@@ -562,10 +614,16 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 
 	// Remember what was running; it is restored when the test is over.
 	prev := a.snapshotZapretState()
-	defer a.restoreZapretState(prev)
+	defer func() {
+		a.engineFilesMu.Lock()
+		defer a.engineFilesMu.Unlock()
+		a.restoreZapretState(prev)
+	}()
 
 	// 1. Обязательно завершаем запущенный до этого запрет перед началом проверки
-	_ = a.StopZapret()
+	if err := a.StopZapret(); err != nil {
+		return zapret.BenchmarkResult{}, err
+	}
 	time.Sleep(300 * time.Millisecond)
 
 	stratName := strategyID
@@ -607,7 +665,9 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 }
 
 func (a *App) StartSingleBenchmark(strategyID string, method string, targetGroup string) error {
-	if zapret.GetAutoBenchmarkStatus().Running {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	if a.autoBenchmarkActive {
 		return fmt.Errorf("выполняется тестирование всех стратегий")
 	}
 
@@ -657,7 +717,21 @@ func (a *App) GetSingleBenchmarkStatus() SingleBenchmarkStatus {
 	return a.benchStatus
 }
 
-func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
+func (a *App) StartAutoBenchmark(method, targetGroup, sampleURL string) error {
+	var video *zapret.VideoBenchmark
+	if (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && targetGroup != "blockcheck" {
+		var err error
+		video, err = zapret.NewVideoBenchmark(sampleURL)
+		if err != nil {
+			return err
+		}
+	}
+
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	if a.autoBenchmarkActive {
+		return fmt.Errorf("выполняется тестирование всех стратегий")
+	}
 	a.benchMu.RLock()
 	singleRunning := a.benchStatus.Running
 	a.benchMu.RUnlock()
@@ -676,14 +750,25 @@ func (a *App) StartAutoBenchmark(method string, targetGroup string) error {
 
 	prev := a.snapshotZapretState()
 	// Обязательно завершаем запущенный до этого запрет
-	_ = a.StopZapret()
+	strategies := a.GetStrategies(cfg.Zapret.EngineMode)
+	if len(strategies) == 0 {
+		return fmt.Errorf("нет стратегий для выбранного ядра")
+	}
+	if err := a.stopZapret(); err != nil {
+		return err
+	}
 	time.Sleep(300 * time.Millisecond)
-	err := zapret.StartAutoBenchmark(a.runner, a.registry, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, func() {
+	err := zapret.StartAutoBenchmark(a.runner, strategies, a.binDir, a.listsDir, cfg.Zapret.GameFilterMode, cfg.Zapret.GameFilterTCP, cfg.Zapret.GameFilterUDP, method, targetGroup, a.appDir, a.cloudflareBenchmark(), video, func() {
+		a.engineFilesMu.Lock()
+		defer a.engineFilesMu.Unlock()
+		a.autoBenchmarkActive = false
 		a.restoreZapretState(prev)
 	})
 	if err != nil {
 		// The benchmark did not start: bring back what we have just stopped.
 		a.restoreZapretState(prev)
+	} else {
+		a.autoBenchmarkActive = true
 	}
 	return err
 }
@@ -787,34 +872,27 @@ func (a *App) startAssetSync(auto bool) error {
 			summary *updater.AssetUpdateSummary
 			err     error
 		)
-		// Keep the current bases, so an update that turns out broken can be rolled back.
-		staging, backupErr := updater.PrepareAssetsBackup(a.listsDir, a.appDir)
-		if backupErr != nil {
-			logger.Log("[Updater] Не удалось сохранить текущие базы перед обновлением: %v", backupErr)
-		}
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
 					err = fmt.Errorf("внутренняя ошибка синхронизации: %v", r)
 				}
 			}()
-			summary, err = updater.UpdateUpstreamAssets(a.listsDir, a.appDir)
-		}()
-		if summary != nil && len(summary.UpdatedFiles) > 0 && staging != "" {
-			if commitErr := updater.CommitAssetsBackup(a.appDir, staging); commitErr != nil {
-				logger.Log("[Updater] Не удалось сохранить предыдущие базы: %v", commitErr)
-				updater.DiscardAssetsBackup(staging)
+			if runtime.GOOS == "darwin" {
+				summary, err = updater.UpdateCompatibleAssets(a.listsDir, a.appDir, validateMacAssetCatalog)
+			} else {
+				summary, err = updater.UpdateCompatibleAssets(a.listsDir, a.appDir)
 			}
-		} else {
-			updater.DiscardAssetsBackup(staging) // nothing was replaced: the previous snapshot stays
-		}
-		if err == nil {
+		}()
+		if err == nil && summary != nil && summary.Changed {
 			a.reloadAssets()
 		}
+		engine := a.syncEngineBundle(auto)
 
 		a.syncMu.Lock()
 		a.syncStatus.Running = false
 		a.syncStatus.Done = true
+		a.syncStatus.Engine = engine
 		if err != nil {
 			a.syncStatus.Error = err.Error()
 		} else {
@@ -823,6 +901,24 @@ func (a *App) startAssetSync(auto bool) error {
 		a.syncMu.Unlock()
 	}()
 	return nil
+}
+
+func validateMacAssetCatalog(dir string) error {
+	file, err := os.Open(filepath.Join(dir, "strategies.json"))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	var catalog struct{ Strategies []zapret.Strategy }
+	if err := json.NewDecoder(file).Decode(&catalog); err != nil {
+		return err
+	}
+	for _, strategy := range catalog.Strategies {
+		if macdaemon.SupportsStrategy(strategy) {
+			return nil
+		}
+	}
+	return fmt.Errorf("в обновлённом каталоге Flowseal нет стратегий для macOS")
 }
 
 // reloadAssets applies bases rewritten on disk: strategies are re-read and a fresh

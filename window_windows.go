@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"sync"
 	"syscall"
 	"time"
@@ -18,41 +19,41 @@ var (
 	shell32  = windows.NewLazyDLL("shell32.dll")
 	dwmapi   = windows.NewLazyDLL("dwmapi.dll")
 
-	procGetModuleHandleW    = kernel32.NewProc("GetModuleHandleW")
-	procGetModuleFileNameW  = kernel32.NewProc("GetModuleFileNameW")
-	procLoadIconW           = user32.NewProc("LoadIconW")
-	procLoadImageW          = user32.NewProc("LoadImageW")
-	procSendMessageW        = user32.NewProc("SendMessageW")
-	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
-	procSetWindowLongW      = user32.NewProc("SetWindowLongW")
-	procSetClassLongPtrW    = user32.NewProc("SetClassLongPtrW")
-	procSetClassLongW       = user32.NewProc("SetClassLongW")
-	procCallWindowProcW     = user32.NewProc("CallWindowProcW")
-	procShowWindow          = user32.NewProc("ShowWindow")
-	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
-	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW         = user32.NewProc("AppendMenuW")
-	procTrackPopupMenu      = user32.NewProc("TrackPopupMenu")
-	procDestroyMenu         = user32.NewProc("DestroyMenu")
-	procGetCursorPos        = user32.NewProc("GetCursorPos")
-	procDestroyWindow       = user32.NewProc("DestroyWindow")
-	procShellNotifyIconW    = shell32.NewProc("Shell_NotifyIconW")
-	procExtractIconExW      = shell32.NewProc("ExtractIconExW")
+	procGetModuleHandleW                        = kernel32.NewProc("GetModuleHandleW")
+	procGetModuleFileNameW                      = kernel32.NewProc("GetModuleFileNameW")
+	procLoadIconW                               = user32.NewProc("LoadIconW")
+	procLoadImageW                              = user32.NewProc("LoadImageW")
+	procSendMessageW                            = user32.NewProc("SendMessageW")
+	procSetWindowLongPtrW                       = user32.NewProc("SetWindowLongPtrW")
+	procSetWindowLongW                          = user32.NewProc("SetWindowLongW")
+	procSetClassLongPtrW                        = user32.NewProc("SetClassLongPtrW")
+	procSetClassLongW                           = user32.NewProc("SetClassLongW")
+	procCallWindowProcW                         = user32.NewProc("CallWindowProcW")
+	procShowWindow                              = user32.NewProc("ShowWindow")
+	procSetForegroundWindow                     = user32.NewProc("SetForegroundWindow")
+	procCreatePopupMenu                         = user32.NewProc("CreatePopupMenu")
+	procAppendMenuW                             = user32.NewProc("AppendMenuW")
+	procTrackPopupMenu                          = user32.NewProc("TrackPopupMenu")
+	procDestroyMenu                             = user32.NewProc("DestroyMenu")
+	procGetCursorPos                            = user32.NewProc("GetCursorPos")
+	procDestroyWindow                           = user32.NewProc("DestroyWindow")
+	procShellNotifyIconW                        = shell32.NewProc("Shell_NotifyIconW")
+	procExtractIconExW                          = shell32.NewProc("ExtractIconExW")
 	procSetCurrentProcessExplicitAppUserModelID = shell32.NewProc("SetCurrentProcessExplicitAppUserModelID")
-	procGetClassLongPtrW    = user32.NewProc("GetClassLongPtrW")
-	procGetClassLongW       = user32.NewProc("GetClassLongW")
-	procDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
+	procGetClassLongPtrW                        = user32.NewProc("GetClassLongPtrW")
+	procGetClassLongW                           = user32.NewProc("GetClassLongW")
+	procDwmSetWindowAttribute                   = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 const (
-	GWLP_WNDPROC = ^uintptr(3) // -4
+	GWLP_WNDPROC = ^uintptr(3)  // -4
 	GCLP_HICON   = ^uintptr(13) // -14
 
-	WM_SETICON = 0x0080
-	ICON_SMALL = 0
-	ICON_BIG   = 1
-	IMAGE_ICON = 1
-	LR_SHARED  = 0x8000
+	WM_SETICON      = 0x0080
+	ICON_SMALL      = 0
+	ICON_BIG        = 1
+	IMAGE_ICON      = 1
+	LR_SHARED       = 0x8000
 	LR_LOADFROMFILE = 0x00000010
 	LR_DEFAULTSIZE  = 0x00000040
 
@@ -63,10 +64,10 @@ const (
 	DWMWA_CAPTION_COLOR                       = 35
 	DWMWA_TEXT_COLOR                          = 36
 
-	WM_CLOSE    = 0x0010
-	WM_DESTROY  = 0x0002
-	WM_COMMAND  = 0x0111
-	WM_APP      = 0x8000
+	WM_CLOSE   = 0x0010
+	WM_DESTROY = 0x0002
+	WM_COMMAND = 0x0111
+	WM_APP     = 0x8000
 
 	WM_TRAYCALLBACK = WM_APP + 101
 
@@ -93,10 +94,10 @@ const (
 	TPM_BOTTOMALIGN = 0x0020
 	TPM_LEFTALIGN   = 0x0000
 
-	ID_TRAY_OPEN          = 1001
-	ID_TRAY_EXIT          = 1002
-	ID_TRAY_TOGGLE_ZAPRET = 1003
-	ID_TRAY_TOGGLE_TG     = 1004
+	ID_TRAY_OPEN               = 1001
+	ID_TRAY_EXIT               = 1002
+	ID_TRAY_TOGGLE_PROTECTION  = 1003
+	ID_TRAY_RESTART_PROTECTION = 1004
 )
 
 type NOTIFYICONDATAW struct {
@@ -376,23 +377,17 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				procAppendMenuW.Call(hMenu, uintptr(MF_SEPARATOR), 0, 0)
 
 				if globalApp != nil {
-					var zapretLabel string
-					if globalApp.IsZapretRunning() {
-						zapretLabel = "Выключить Zapret"
-					} else {
-						zapretLabel = "Включить Zapret"
+					running := globalApp.IsZapretRunning() || globalApp.GetTGProxyStatus()
+					label := "Включить обход"
+					if running {
+						label = "Выключить обход"
 					}
-					zapretStr, _ := windows.UTF16PtrFromString(zapretLabel)
-					procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_TOGGLE_ZAPRET), uintptr(unsafe.Pointer(zapretStr)))
-
-					var tgLabel string
-					if globalApp.GetTGProxyStatus() {
-						tgLabel = "Выключить Telegram прокси"
-					} else {
-						tgLabel = "Включить Telegram прокси"
+					labelPtr, _ := windows.UTF16PtrFromString(label)
+					procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_TOGGLE_PROTECTION), uintptr(unsafe.Pointer(labelPtr)))
+					if running {
+						restartPtr, _ := windows.UTF16PtrFromString("Перезапустить выбранные компоненты")
+						procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_RESTART_PROTECTION), uintptr(unsafe.Pointer(restartPtr)))
 					}
-					tgStr, _ := windows.UTF16PtrFromString(tgLabel)
-					procAppendMenuW.Call(hMenu, uintptr(MF_STRING), uintptr(ID_TRAY_TOGGLE_TG), uintptr(unsafe.Pointer(tgStr)))
 
 					procAppendMenuW.Call(hMenu, uintptr(MF_SEPARATOR), 0, 0)
 				}
@@ -413,29 +408,34 @@ func trayWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			procShowWindow.Call(hwnd, uintptr(SW_RESTORE))
 			procSetForegroundWindow.Call(hwnd)
 			return 0
-		case ID_TRAY_TOGGLE_ZAPRET:
+		case ID_TRAY_TOGGLE_PROTECTION, ID_TRAY_RESTART_PROTECTION:
 			if globalApp != nil {
-				go func() {
-					if globalApp.IsZapretRunning() {
-						_ = globalApp.StopZapret()
-					} else {
-						_ = globalApp.StartZapret("")
+				action := "start"
+				if cmdID == ID_TRAY_RESTART_PROTECTION {
+					action = "restart"
+				} else if globalApp.IsZapretRunning() || globalApp.GetTGProxyStatus() {
+					action = "stop"
+				}
+				cfg := globalApp.GetConfig()
+				if action != "stop" && cfg.App.LaunchZapret && cfg.Zapret.Strategy == "" {
+					procShowWindow.Call(hwnd, uintptr(SW_RESTORE))
+					procSetForegroundWindow.Call(hwnd)
+					if w := globalWebview; w != nil {
+						w.Dispatch(func() { w.Eval("window.dispatchEvent(new Event('zapret-strategy-required'))") })
 					}
-					time.Sleep(300 * time.Millisecond)
-					TriggerTrayUpdate()
-				}()
-			}
-			return 0
-		case ID_TRAY_TOGGLE_TG:
-			if globalApp != nil {
+					return 0
+				}
 				go func() {
-					if globalApp.GetTGProxyStatus() {
-						_ = globalApp.StopTGProxy()
-					} else {
-						_ = globalApp.StartTGProxy()
+					if err := globalApp.SwitchProtection(action); err != nil {
+						message, _ := json.Marshal(err.Error())
+						if w := globalWebview; w != nil {
+							w.Dispatch(func() {
+								procShowWindow.Call(hwnd, uintptr(SW_RESTORE))
+								procSetForegroundWindow.Call(hwnd)
+								w.Eval("window.dispatchEvent(new CustomEvent('zapret-protection-error',{detail:" + string(message) + "}))")
+							})
+						}
 					}
-					time.Sleep(300 * time.Millisecond)
-					TriggerTrayUpdate()
 				}()
 			}
 			return 0

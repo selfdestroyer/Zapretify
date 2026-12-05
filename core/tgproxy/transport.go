@@ -29,15 +29,15 @@ var (
 	}
 )
 
-func dialWS(targetIP, domain string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
-	return dialWSWithSNI(targetIP, domain, domain, timeout)
+func dialWS(ctx context.Context, targetIP, domain string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
+	return dialWSWithSNI(ctx, targetIP, domain, domain, timeout)
 }
 
-func dialWSFronting(targetIP, domain string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
-	return dialWSWithSNI(targetIP, domain, "sprinthost.ru", timeout)
+func dialWSFronting(ctx context.Context, targetIP, domain string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
+	return dialWSWithSNI(ctx, targetIP, domain, "sprinthost.ru", timeout)
 }
 
-func dialWSWithSNI(targetIP, domain, sni string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
+func dialWSWithSNI(ctx context.Context, targetIP, domain, sni string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
 	u := url.URL{Scheme: "wss", Host: domain, Path: "/apiws"}
 	dialer := websocket.Dialer{
 		HandshakeTimeout: timeout,
@@ -53,7 +53,7 @@ func dialWSWithSNI(targetIP, domain, sni string, timeout time.Duration) (*websoc
 	headers := http.Header{}
 	headers.Set("Host", domain)
 	headers.Set("Origin", "https://web.telegram.org")
-	return dialer.Dial(u.String(), headers)
+	return dialer.DialContext(ctx, u.String(), headers)
 }
 
 func writeWSBinary(ws *websocket.Conn, data []byte) error {
@@ -220,8 +220,8 @@ func bridgeWS(label string, cfg *Config, dc int, isMedia bool, client net.Conn, 
 	<-idleWatchdogDone
 }
 
-func tcpFallback(client net.Conn, dst string, relayInit []byte, cltDec, cltEnc, tgEnc, tgDec cipher.Stream) error {
-	r, err := newUpstreamDialer(tcpDialTimeout).Dial("tcp", net.JoinHostPort(dst, "443"))
+func tcpFallback(ctx context.Context, client net.Conn, dst string, relayInit []byte, cltDec, cltEnc, tgEnc, tgDec cipher.Stream) error {
+	r, err := newUpstreamDialer(tcpDialTimeout).DialContext(ctx, "tcp", net.JoinHostPort(dst, "443"))
 	if err != nil {
 		logger.Log("[tg-ws-proxy] TCP fallback to %s:443 failed: %v", dst, err)
 		return err
@@ -318,24 +318,28 @@ func tcpFallback(client net.Conn, dst string, relayInit []byte, cltDec, cltEnc, 
 	return nil
 }
 
-func wsConnect(targetIP string, domains []string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
-	return wsConnectWithDialer(targetIP, domains, timeout, dialWS)
+func wsConnect(ctx context.Context, targetIP string, domains []string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
+	return wsConnectWithDialer(ctx, targetIP, domains, timeout, dialWS)
 }
 
-func wsConnectFronting(targetIP string, domains []string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
-	return wsConnectWithDialer(targetIP, domains, timeout, dialWSFronting)
+func wsConnectFronting(ctx context.Context, targetIP string, domains []string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
+	return wsConnectWithDialer(ctx, targetIP, domains, timeout, dialWSFronting)
 }
 
-func wsConnectWithDialer(targetIP string, domains []string, timeout time.Duration, dial func(string, string, time.Duration) (*websocket.Conn, *http.Response, error)) (*websocket.Conn, *http.Response, error) {
+func wsConnectWithDialer(ctx context.Context, targetIP string, domains []string, timeout time.Duration, dial func(context.Context, string, string, time.Duration) (*websocket.Conn, *http.Response, error)) (*websocket.Conn, *http.Response, error) {
 	var lastErr error
 	var lastResp *http.Response
 	for _, domain := range domains {
-		conn, resp, err := dial(targetIP, domain, timeout)
+		conn, resp, err := dial(ctx, targetIP, domain, timeout)
 		if err == nil {
 			return conn, resp, nil
 		}
+		closeResponse(lastResp)
 		lastErr = err
 		lastResp = resp
+		if ctx.Err() != nil {
+			break
+		}
 	}
 	if lastErr == nil {
 		lastErr = errNoDomains
@@ -343,45 +347,16 @@ func wsConnectWithDialer(targetIP string, domains []string, timeout time.Duratio
 	return nil, lastResp, lastErr
 }
 
-func dialWSByDomain(domain string, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
-	u := url.URL{Scheme: "wss", Host: domain, Path: "/apiws"}
+func dialCFWebSocket(ctx context.Context, scheme, domain, query string) (*websocket.Conn, *http.Response, error) {
+	u := url.URL{Scheme: scheme, Host: domain, Path: "/apiws", RawQuery: query}
 	dialer := websocket.Dialer{
-		HandshakeTimeout: timeout,
+		HandshakeTimeout: wsConnectTimeout,
 		Subprotocols:     []string{"binary"},
-		TLSClientConfig: &tls.Config{
-			ServerName:         domain,
-			InsecureSkipVerify: true,
-		},
-		NetDialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return newUpstreamDialer(timeout).DialContext(ctx, network, addr)
-		},
+		NetDialContext:   newUpstreamDialer(wsConnectTimeout).DialContext,
 	}
 	headers := http.Header{}
-	headers.Set("Host", domain)
 	headers.Set("Origin", "https://web.telegram.org")
-	return dialer.Dial(u.String(), headers)
-}
-
-func dialWSWorker(worker, dst string, dc int, timeout time.Duration) (*websocket.Conn, *http.Response, error) {
-	q := url.Values{}
-	q.Set("dst", dst)
-	q.Set("dc", strconv.Itoa(dc))
-	u := url.URL{Scheme: "wss", Host: worker, Path: "/apiws", RawQuery: q.Encode()}
-	dialer := websocket.Dialer{
-		HandshakeTimeout: timeout,
-		Subprotocols:     []string{"binary"},
-		TLSClientConfig: &tls.Config{
-			ServerName:         worker,
-			InsecureSkipVerify: true,
-		},
-		NetDialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return newUpstreamDialer(timeout).DialContext(ctx, network, addr)
-		},
-	}
-	headers := http.Header{}
-	headers.Set("Host", worker)
-	headers.Set("Origin", "https://web.telegram.org")
-	return dialer.Dial(u.String(), headers)
+	return dialer.DialContext(ctx, u.String(), headers)
 }
 
 func cfWorkerFallback(label string, cfg *Config, dc int, isMedia bool, dst string, client net.Conn, relayInit []byte, cltDec, cltEnc, tgEnc, tgDec cipher.Stream, splitter *msgSplitter) error {
@@ -393,11 +368,23 @@ func cfWorkerFallback(label string, cfg *Config, dc int, isMedia bool, dst strin
 		return errNoDomains
 	}
 
-	for _, worker := range cfg.cfproxyWorkerDomainsForTry() {
-		logger.Log("[tg-ws-proxy] [%s] DC%d%s -> CF worker wss://%s/apiws?dst=%s", label, dc, mediaTag, worker, dst)
-		ws, _, err := dialWSWorker(worker, dst, dc, wsConnectTimeout)
+	q := url.Values{"dst": {dst}, "dc": {strconv.Itoa(dc)}}
+	for _, worker := range cfg.workerDomains(time.Now()) {
+		ws, resp, err := dialCloudflare(cfg.ctx, cfg, worker, func(ctx context.Context, scheme string) (*websocket.Conn, *http.Response, error) {
+			return dialCFWebSocket(ctx, scheme, worker, q.Encode())
+		})
+		closeResponse(resp)
 		if err != nil {
+			if cfg.ctx.Err() != nil {
+				return cfg.ctx.Err()
+			}
+			status := 0
+			if resp != nil {
+				status = resp.StatusCode
+			}
+			cfg.workerFailed(worker, status, err, time.Now())
 			atomic.AddInt64(&stats.wsErrors, 1)
+			logger.Log("[tg-ws-proxy] [%s] DC%d%s: Cloudflare Worker недоступен (HTTP %d)", label, dc, mediaTag, status)
 			continue
 		}
 
@@ -423,7 +410,7 @@ const cfBlockedAfter = 4
 
 func noteCFProxyFailure() {
 	if atomic.AddInt64(&cfFailStreak, 1) == cfBlockedAfter {
-		logger.Log("[tg-ws-proxy] Провайдер, похоже, блокирует путь через Cloudflare: включите Zapret с IPSet «loaded» или добавьте %s в свой список доменов", defaultCFProxyDomain)
+		logger.Log("[tg-ws-proxy] Путь через Cloudflare недоступен. Проверьте настройки обхода в разделе Telegram.")
 	}
 }
 
@@ -436,21 +423,29 @@ func cfproxyFallback(label string, cfg *Config, dc int, isMedia bool, client net
 		mediaTag = " media"
 	}
 
-	for _, baseDomain := range cfg.cfproxyDomainsForTry(dc) {
+	domains := cfg.cfproxyDomainsForTry(dc)
+	if len(domains) == 0 && cfg.ctx.Err() == nil {
+		noteCFProxyFailure()
+	}
+	for _, baseDomain := range domains {
 		domain := fmt.Sprintf("kws%d.%s", dc, baseDomain)
-		logger.Log("[tg-ws-proxy] [%s] DC%d%s -> CF proxy wss://%s/apiws", label, dc, mediaTag, domain)
-		ws, resp, err := dialWSByDomain(domain, wsConnectTimeout)
+		ws, resp, err := dialCloudflare(cfg.ctx, cfg, domain, func(ctx context.Context, scheme string) (*websocket.Conn, *http.Response, error) {
+			return dialCFWebSocket(ctx, scheme, domain, "")
+		})
+		closeResponse(resp)
 		if err != nil {
+			if cfg.ctx.Err() != nil {
+				return cfg.ctx.Err()
+			}
 			atomic.AddInt64(&stats.wsErrors, 1)
 			cfg.markCFProxyDomainFailed(baseDomain, cfProxyFailCooldown)
-			_ = resp
-			logger.Log("[tg-ws-proxy] [%s] CF proxy %s недоступен: %v", label, domain, err)
+			logger.Log("[tg-ws-proxy] [%s] DC%d%s: путь Cloudflare недоступен", label, dc, mediaTag)
 			noteCFProxyFailure()
 			continue
 		}
 
 		if err := writeWSBinary(ws, relayInit); err != nil {
-			logger.Log("[tg-ws-proxy] [%s] CF proxy %s: ошибка отправки: %v", label, domain, err)
+			logger.Log("[tg-ws-proxy] [%s] DC%d%s: ошибка отправки через Cloudflare", label, dc, mediaTag)
 			noteCFProxyFailure()
 			_ = ws.Close()
 			cfg.markCFProxyDomainFailed(baseDomain, cfProxyFailCooldown)

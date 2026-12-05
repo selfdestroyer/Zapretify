@@ -8,13 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 
 	"zapretify/core/logger"
 )
 
-const Version = "1.6.0"
 const DefaultGithubRepo = "selfdestroyer/Zapretify"
 
 var (
@@ -84,6 +84,8 @@ func ValidateDomain(d string) error {
 }
 
 type AppConfig struct {
+	LaunchZapret     bool   `json:"launch_zapret"`
+	LaunchTelegram   bool   `json:"launch_telegram"`
 	Theme            string `json:"theme"`
 	Language         string `json:"language"`
 	AutostartApp     bool   `json:"autostart_app"`
@@ -95,6 +97,8 @@ type AppConfig struct {
 }
 
 type ZapretConfig struct {
+	EngineMode       string `json:"engine_mode"`
+	YouTubeWSMode    string `json:"youtube_ws_mode"`
 	Enabled          bool   `json:"enabled"`
 	Strategy         string `json:"strategy"`
 	GameFilterMode   string `json:"game_filter_mode"` // "disabled", "udp", "tcp", "all"
@@ -111,6 +115,7 @@ type ZapretConfig struct {
 }
 
 type TGProxyConfig struct {
+	CFTransport    string   `json:"cf_transport"`
 	Enabled        bool     `json:"enabled"`
 	Autostart      bool     `json:"autostart"`
 	Host           string   `json:"host"`
@@ -154,6 +159,12 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("invalid TGProxy secret: must be a 32-character hex string (16 bytes)")
 	}
 
+	switch c.TGProxy.CFTransport {
+	case "", "wss", "auto", "ws":
+	default:
+		return fmt.Errorf("invalid Cloudflare transport %q", c.TGProxy.CFTransport)
+	}
+
 	// CFWorkerDomain and CFUserDomain
 	for _, d := range c.TGProxy.CFWorkerDomain {
 		if err := ValidateDomain(d); err != nil {
@@ -172,6 +183,16 @@ func (c *Config) Validate() error {
 	}
 
 	// GameFilterTCP and GameFilterUDP port ranges
+	switch c.Zapret.EngineMode {
+	case "", "zapret1", "zapret2", "combined":
+	default:
+		return fmt.Errorf("invalid zapret engine mode %q", c.Zapret.EngineMode)
+	}
+	switch c.Zapret.YouTubeWSMode {
+	case "", "disabled", "ws-disorder", "ws-disorder2", "ws-fake":
+	default:
+		return fmt.Errorf("invalid YouTube WS mode %q", c.Zapret.YouTubeWSMode)
+	}
 	if c.Zapret.GameFilterTCP != "" {
 		if err := ValidatePortRange(c.Zapret.GameFilterTCP); err != nil {
 			return fmt.Errorf("invalid GameFilterTCP: %w", err)
@@ -207,11 +228,22 @@ func (c *Config) Validate() error {
 }
 
 func DefaultConfig() *Config {
+	return defaultConfigForPlatform(runtime.GOOS)
+}
+
+func defaultConfigForPlatform(platform string) *Config {
+	engineMode, strategy := "combined", "general"
+	if platform == "windows" {
+		engineMode, strategy = "zapret2", ""
+	}
+
 	secretBytes := make([]byte, 16)
 	_, _ = rand.Read(secretBytes)
 
 	return &Config{
 		App: AppConfig{
+			LaunchZapret:     true,
+			LaunchTelegram:   true,
 			Theme:            "dark",
 			Language:         "ru",
 			AutostartApp:     false,
@@ -222,8 +254,10 @@ func DefaultConfig() *Config {
 			AutoUpdateAssets: true,
 		},
 		Zapret: ZapretConfig{
+			EngineMode:       engineMode,
+			YouTubeWSMode:    "ws-disorder",
 			Enabled:          false,
-			Strategy:         "general",
+			Strategy:         strategy,
 			GameFilterMode:   "disabled",
 			GameFilterTCP:    "1024-65535",
 			GameFilterUDP:    "1024-65535",
@@ -234,6 +268,7 @@ func DefaultConfig() *Config {
 			IPSetFilter:      false,
 		},
 		TGProxy: TGProxyConfig{
+			CFTransport:    "auto",
 			Enabled:        false,
 			Autostart:      false,
 			Host:           "127.0.0.1",
@@ -330,8 +365,11 @@ func (c *Config) normalizeUnlocked() bool {
 		c.Zapret.GameFilterUDP = "1024-65535"
 		changed = true
 	}
-	if c.Zapret.Strategy == "" {
-		c.Zapret.Strategy = "general"
+	if c.Zapret.EngineMode == "" {
+		c.Zapret.EngineMode = "combined"
+		if c.Zapret.Strategy == "" {
+			c.Zapret.Strategy = "general"
+		}
 		changed = true
 	}
 
@@ -408,6 +446,8 @@ func (c *Config) Load() error {
 		return err
 	}
 
+	// A saved config without engine selection predates the Windows Zapret 2 default.
+	c.Zapret.EngineMode, c.Zapret.Strategy = "", ""
 	if err := json.Unmarshal(data, c); err != nil {
 		// json.Unmarshal may have filled the struct partially: start from clean defaults.
 		bad := c.configPath + ".bad"

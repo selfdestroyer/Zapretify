@@ -80,14 +80,8 @@ func (s *Server) startEngine(strategyID, home string, uid int) error {
 	if !found {
 		return fmt.Errorf("стратегия %q не найдена", strategyID)
 	}
-	cfg, err := zapret.TranslateForUtunws(raw, bases.BinDir, bases.ListsDir)
+	cfg, err := translateStrategy(raw, bases.BinDir, bases.ListsDir)
 	if err != nil {
-		return err
-	}
-	if err := ValidateEngineArgs(cfg.Args, bases.ListsDir, bases.BinDir); err != nil {
-		return err
-	}
-	if _, err := PFRules("lo0", utunName, utunPeer, utunPeer6, cfg.TCPPorts, cfg.UDPPorts); err != nil {
 		return err
 	}
 	if err := os.WriteFile(confPath, []byte(zapret.WriteUtunwsConfig(cfg.Args)), 0600); err != nil {

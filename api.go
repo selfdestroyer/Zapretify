@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 
 	"zapretify/core/config"
 	"zapretify/core/logger"
+	"zapretify/core/tgproxy"
 	"zapretify/core/zapret"
 )
 
@@ -144,15 +146,16 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		status := map[string]interface{}{
-			"version":       config.Version,
-			"zapret":        app.GetZapretStatus(),
-			"tg_proxy":      app.GetTGProxyStatus(),
-			"tg_link":       app.GetTGProxyLink(),
-			"tg_cf_blocked": app.TGProxyCFBlocked(),
-			"benchmark":     app.GetBenchmarkActivity(),
-			"platform":      runtime.GOOS,
-			"vpn":           activeVPN(),
-			"service":       macServiceState(),
+			"version":               config.Version,
+			"zapret":                app.GetZapretStatus(),
+			"tg_proxy":              app.GetTGProxyStatus(),
+			"tg_connections_active": tgproxy.ActiveConnections(),
+			"tg_link":               app.GetTGProxyLink(),
+			"tg_cf_blocked":         app.TGProxyCFBlocked(),
+			"benchmark":             app.GetBenchmarkActivity(),
+			"platform":              runtime.GOOS,
+			"vpn":                   activeVPN(),
+			"service":               macServiceState(),
 		}
 		writeJSON(w, status)
 	})
@@ -180,7 +183,7 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 				return
 			}
 
-			if cfgCopy.Zapret.Strategy != "" && !app.IsValidStrategy(cfgCopy.Zapret.Strategy) {
+			if cfgCopy.Zapret.Strategy != "" && !app.isStrategyForEngine(cfgCopy.Zapret.Strategy, cfgCopy.Zapret.EngineMode) {
 				badRequest(w, "Invalid zapret strategy ID: strategy not found in registry")
 				return
 			}
@@ -203,7 +206,27 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 		if !requireGet(w, r) {
 			return
 		}
-		writeJSON(w, app.GetStrategies())
+		mode := app.GetConfig().Zapret.EngineMode
+		if r.URL.Query().Get("catalog") == "1" {
+			mode = "combined"
+		}
+		writeJSON(w, app.GetStrategies(mode))
+	})
+
+	mux.HandleFunc("/api/protection", func(w http.ResponseWriter, r *http.Request) {
+		if !requirePost(w, r) {
+			return
+		}
+		action := r.URL.Query().Get("action")
+		if action != "start" && action != "stop" && action != "restart" {
+			badRequest(w, "Invalid protection action")
+			return
+		}
+		if err := app.SwitchProtection(action); err != nil {
+			serverError(w, err.Error())
+			return
+		}
+		writeJSON(w, map[string]string{"status": "ok"})
 	})
 
 	mux.HandleFunc("/api/zapret/start", func(w http.ResponseWriter, r *http.Request) {
@@ -216,6 +239,10 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 			return
 		}
 		err := app.StartZapret(stratID)
+		if errors.Is(err, errZapretStrategyRequired) {
+			badRequest(w, err.Error())
+			return
+		}
 		if err != nil {
 			serverError(w, err.Error())
 			return
@@ -353,7 +380,17 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"status": "error", "error": "Invalid benchmark targets. Allowed: all, yt_discord, blockcheck"})
 			return
 		}
-		err := app.StartAutoBenchmark(method, targets)
+		var options struct {
+			VideoSample string `json:"video_sample"`
+		}
+		if r.ContentLength != 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, 12<<10)
+			if err := json.NewDecoder(r.Body).Decode(&options); err != nil {
+				badRequest(w, "Не удалось прочитать параметры подбора")
+				return
+			}
+		}
+		err := app.StartAutoBenchmark(method, targets, options.VideoSample)
 		if err != nil {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"status": "error", "error": err.Error()})
 			return
@@ -473,6 +510,13 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 			time.Sleep(200 * time.Millisecond)
 			TriggerTrayUpdate()
 		}()
+	})
+
+	mux.HandleFunc("/api/tg/domains", func(w http.ResponseWriter, r *http.Request) {
+		if !requireGet(w, r) {
+			return
+		}
+		writeJSON(w, app.TGProxyDomains())
 	})
 
 	mux.HandleFunc("/api/tg/ping", func(w http.ResponseWriter, r *http.Request) {

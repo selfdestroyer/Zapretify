@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"zapretify/core/zapret"
 )
 
 // allowedOptions are the utunws options the daemon passes on. The engine runs as root, so a strategy
@@ -148,4 +150,23 @@ func pfPortList(ports []string) (string, error) {
 		}
 	}
 	return strings.Join(out, ","), nil
+}
+
+// SupportsStrategy uses the same translator and validation as the privileged daemon.
+func SupportsStrategy(strategy zapret.Strategy) bool {
+	binDir, listsDir := filepath.Join(RootDir, "bin"), filepath.Join(RootDir, "lists")
+	_, err := translateStrategy(strategy.RawArgs, binDir, listsDir)
+	return err == nil
+}
+
+func translateStrategy(raw, binDir, listsDir string) (zapret.UtunwsConfig, error) {
+	cfg, err := zapret.TranslateForUtunws(raw, binDir, listsDir)
+	if err != nil {
+		return cfg, err
+	}
+	if err := ValidateEngineArgs(cfg.Args, listsDir, binDir); err != nil {
+		return cfg, err
+	}
+	_, err = PFRules("lo0", "utun60", "192.0.2.1", "2001:db8::1", cfg.TCPPorts, cfg.UDPPorts)
+	return cfg, err
 }

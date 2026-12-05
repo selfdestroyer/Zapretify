@@ -15,8 +15,8 @@ BUILD="$OUT/build"
 APP="$OUT/Zapretify.app"
 export PATH="$HOME/sdk/go/bin:$PATH"
 
-VERSION=$(sed -n 's/^const Version = "\(.*\)"/\1/p' "$ROOT/core/config/config.go")
-[[ -n $VERSION ]] || { echo "не найдена версия в core/config/config.go" >&2; exit 1; }
+VERSION=$(sed -n 's/^const Version = "\(.*\)"/\1/p' "$ROOT/core/config/version_darwin.go")
+[[ -n $VERSION ]] || { echo "не найдена версия в core/config/version_darwin.go" >&2; exit 1; }
 eval "$(grep -E '^ENGINE_[A-Z0-9_]+=[A-Za-z0-9._/-]*$' "$ROOT/macos/engine.lock")"
 
 rm -rf "$APP" "$BUILD"

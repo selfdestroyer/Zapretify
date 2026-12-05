@@ -1,6 +1,7 @@
 package tgproxy
 
 import (
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,9 +24,8 @@ type wsPool struct {
 	mu        sync.Mutex
 	idle      map[wsPoolKey][]pooledWS
 	refilling map[wsPoolKey]bool
+	refills   sync.WaitGroup
 }
-
-var globalPool = newWSPool()
 
 func newWSPool() *wsPool {
 	return &wsPool{
@@ -61,14 +61,16 @@ func (p *wsPool) get(cfg *Config, key dcKey, targetIP string, domains []string) 
 }
 
 func (p *wsPool) scheduleRefill(cfg *Config, key wsPoolKey, domains []string) {
-	if cfg.PoolSize <= 0 || p.refilling[key] {
+	if cfg.PoolSize <= 0 || p.refilling[key] || cfg.ctx.Err() != nil {
 		return
 	}
 	p.refilling[key] = true
+	p.refills.Add(1)
 	go p.refill(cfg, key, domains)
 }
 
 func (p *wsPool) refill(cfg *Config, key wsPoolKey, domains []string) {
+	defer p.refills.Done()
 	defer func() {
 		p.mu.Lock()
 		delete(p.refilling, key)
@@ -87,17 +89,19 @@ func (p *wsPool) refill(cfg *Config, key wsPoolKey, domains []string) {
 			return
 		}
 		var conn *websocket.Conn
+		var resp *http.Response
 		var err error
 		if useFronting {
-			conn, _, err = wsConnectFronting(key.TargetIP, domains, poolConnectTimeout)
+			conn, resp, err = wsConnectFronting(cfg.ctx, key.TargetIP, domains, poolConnectTimeout)
 		} else {
-			conn, _, err = wsConnect(key.TargetIP, domains, poolConnectTimeout)
+			conn, resp, err = wsConnect(cfg.ctx, key.TargetIP, domains, poolConnectTimeout)
 		}
+		closeResponse(resp)
 		if err != nil {
 			return
 		}
 		p.mu.Lock()
-		if inIPCooldown(key.TargetIP) && !useFronting {
+		if cfg.ctx.Err() != nil || (inIPCooldown(key.TargetIP) && !useFronting) {
 			p.mu.Unlock()
 			_ = conn.Close()
 			return
@@ -128,6 +132,8 @@ func (p *wsPool) discardTarget(targetIP string) {
 }
 
 func (p *wsPool) reset() {
+	// Called after the accept loop and its sessions have finished scheduling refills.
+	p.refills.Wait()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, bucket := range p.idle {

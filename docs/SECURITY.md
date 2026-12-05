@@ -4,7 +4,8 @@
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| 1.5.0 | :white_check_mark: | Current release (macOS version: root service zapretifyd, see macos/SECURITY.md) |
+| 2.1.7 (Windows) | :white_check_mark: | Windows release |
+| 1.5.0 (macOS) | :white_check_mark: | Current macOS release. See [macos/SECURITY.md](../macos/SECURITY.md) for the root service. |
 | 1.4.5 | :white_check_mark: | Supported |
 | 1.4.4 | :white_check_mark: | Supported |
 | 1.4.3 | :white_check_mark: | Supported |
@@ -50,7 +51,12 @@ Zapretify implements defense-in-depth protection for all IPC and local server en
    - Browser launches use `windows.ShellExecuteW` directly without passing raw strings into `cmd.exe` or PowerShell shells.
    - Winws child processes are tracked by exact PID. A leftover PID from `winws.pid` is terminated only if its full image path is `<app>\bin\winws.exe`; the stop/start/service/uninstall/installer paths terminate only processes whose image lives in the application's own directory. Global `taskkill /IM winws.exe` is used **only** by the explicit emergency action (`/api/zapret/force-kill`, "Reset drivers"), which is documented as affecting other DPI tools too.
 
-6. **Installer & Uninstaller**:
+6. **Windows Updates & Benchmark**:
+   - App update checks use the public release list for the Zapretify repository and select Windows Setup or Portable assets from stable releases.
+   - Zapret 2 repair checks the archive against the pinned SHA-256 and verifies the hashes of individual files before replacing the bundle.
+   - The optional benchmark sample is limited to HTTPS links for the YouTube video endpoint. The request uses normal TLS verification and follows no redirects. Its URL is held for the run and excluded from the report and saved settings.
+
+7. **Installer & Uninstaller**:
    - The installer's local server (it runs elevated) uses the same model as the application: loopback `Host` check, `Origin`/`Referer`/`Sec-Fetch-Site` checks and a per-run random token in an `HttpOnly; SameSite=Strict` cookie.
    - PowerShell is invoked with `-EncodedCommand` and fixed scripts; user-supplied values are passed through environment variables only, never concatenated into script text.
    - The install path must be absolute, not a drive root and not inside the Windows directory; archive entries are checked against path traversal.
