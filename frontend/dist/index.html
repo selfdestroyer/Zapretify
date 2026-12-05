@@ -1580,16 +1580,17 @@ function clearErr() { const f = $('#dlg-f'); if (f.classList.contains('has-err')
 // Cloudflare route names are supplied by the local app at runtime.
 let TGDOMAINS = [];
 function tgFixHTML() {
+  const single = TGDOMAINS.length === 1;
   const ip = appConfig.zapret.ipset_mode || 'none', z = S.z === 'on';
   return '<div class="row-t"><b>' + (TGCF ? 'Ошибка: провайдер блокирует Telegram-прокси' : 'Если Telegram не подключается') + '</b>' +
     '<span>' + (TGCF ? 'Путь через Cloudflare и прямые адреса Telegram сейчас недоступны.' : 'Некоторые провайдеры блокируют путь прокси через Cloudflare и прямые адреса Telegram.') + '</span></div>' +
     '<p>Решение — пусть Zapret обходит блокировку и для прокси:</p><ol>' +
     '<li><b>IPSet «loaded»</b> — Zapret начнёт обрабатывать подсети Cloudflare из базы Flowseal' + (ip === 'none' ? '' : ' (сейчас IPSet: ' + esc(ip) + ')') + '.</li>' +
-    '<li>Или добавьте все настроенные домены подключения в «Мои сайты».</li></ol>' +
+    (single ? '<li>Или добавьте домен подключения в «Мои сайты».</li>' : '<li>Или добавьте настроенные домены подключения в «Мои сайты».</li>') + '</ol>' +
     (TGDOMAINS.length ? '<details data-tgroutes><summary>Домены подключения (' + TGDOMAINS.length + ')</summary><ul>' + TGDOMAINS.map(domain => '<li>' + esc(domain) + '</li>').join('') + '</ul></details>' : '') +
     (z ? '' : '<p><b>Zapret сейчас выключен</b> — включите его, иначе ни один способ не сработает.</p>') +
     '<div class="acts">' + (ip === 'none' ? '<button class="btn btn-primary btn-sm" data-tgfix><i class="spin"></i><span>Включить IPSet «loaded»</span></button>' : '') +
-    (TGDOMAINS.length ? '<button class="btn btn-ghost btn-sm" data-tgdomain><i class="spin"></i><span>Добавить все адреса в «Мои сайты»</span></button>' : '') +
+    (TGDOMAINS.length ? '<button class="btn btn-ghost btn-sm" data-tgdomain><i class="spin"></i><span>' + (single ? 'Добавить адрес в «Мои сайты»' : 'Добавить все адреса в «Мои сайты»') + '</span></button>' : '') +
     '<button class="link" data-tghelp>Подробнее</button></div>';
 }
 function refreshTGFix() {
@@ -1615,15 +1616,16 @@ async function addTGDomains() {
   const d = await api('/api/lists?file=' + USER_LIST), cur = d.content || '';
   const existing = new Set(cur.split(/\r?\n/).map(line => line.trim().toLowerCase()));
   const missing = TGDOMAINS.filter(domain => !existing.has(domain));
-  if (!missing.length) { toast('Все адреса уже есть в «Моих сайтах»', 'info'); return; }
+  if (!missing.length) { toast(TGDOMAINS.length === 1 ? 'Адрес уже есть в «Моих сайтах»' : 'Все адреса уже есть в «Моих сайтах»', 'info'); return; }
   const sep = cur.includes('\r\n') ? '\r\n' : '\n';
   const content = cur + (cur && !cur.endsWith('\n') ? sep : '') + missing.join(sep) + sep;
   const r = await post('/api/lists?file=' + USER_LIST, { content });
   if (LS[USER_LIST]) { LS[USER_LIST].saved = LS[USER_LIST].draft = r.content != null ? r.content : LS[USER_LIST].draft; }
+  const message = missing.length === 1 ? 'Адрес добавлен в «Мои сайты»' : 'Адреса добавлены в «Мои сайты»';
   if (S.z === 'on') {
     await restarting('z', async () => { await post('/api/zapret/stop'); await post('/api/zapret/start?strategy=' + encodeURIComponent(appConfig.zapret.strategy)); });
-    toast('Адреса добавлены в «Мои сайты» · Zapret перезапущен', 'ok');
-  } else toast('Адреса добавлены в «Мои сайты» — теперь включите Zapret', 'ok');
+    toast(message + ' · Zapret перезапущен', 'ok');
+  } else toast(message + ' — теперь включите Zapret', 'ok');
 }
 function openTGFix() {
   if (!D || D.k !== 't') openDlg('t');

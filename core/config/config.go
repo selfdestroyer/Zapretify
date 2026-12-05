@@ -15,7 +15,7 @@ import (
 	"zapretify/core/logger"
 )
 
-const Version = "2.0.7"
+const Version = "2.0.8"
 const DefaultGithubRepo = "selfdestroyer/Zapretify"
 
 var (
