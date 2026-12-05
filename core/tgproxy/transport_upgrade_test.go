@@ -29,6 +29,7 @@ func TestCloudflareTransportFallback(t *testing.T) {
 	}{
 		{"wss", []string{"wss"}},
 		{"auto", []string{"wss", "ws"}},
+		{"", []string{"wss", "ws"}},
 		{"ws", []string{"ws"}},
 	} {
 		var tried []string
