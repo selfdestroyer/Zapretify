@@ -1544,7 +1544,6 @@ function fillOne() {
   sel.value = SR.oneId;
 }
 
-/* применить стратегию: сохраняем в конфиг и запускаем Zapret с ней */
 let applying = false;
 async function applyStrategy(id, btn) {
   if (applying || !appConfig) return;
@@ -1553,16 +1552,15 @@ async function applyStrategy(id, btn) {
   const orig = btn ? btn.innerHTML : '';
   if (btn) { btn.innerHTML = '<i class="spin" style="display:block"></i>Применяю…'; btn.style.pointerEvents = 'none'; }
   try {
-    await saveConfig(c => { c.zapret.strategy = id; });
-    S.z = 'pending'; T.z = 'on'; render();
-    await post('/api/zapret/start?strategy=' + encodeURIComponent(id));
+    await post('/api/zapret/apply-strategy?strategy=' + encodeURIComponent(id));
+    appConfig.zapret.strategy = id;
     if (btn) { btn.classList.add('btn-ok'); btn.innerHTML = ico('i-check') + 'Применено'; }
-    S.z = 'on'; await pollStatus();
+    await pollStatus();
     toast('Применено: ' + nm(id), 'ok');
     await sleep(500); goScreen('main');
   } catch (e) {
     toast('Не удалось применить стратегию: ' + e.message, 'err');
-    S.z = 'off'; await pollStatus();
+    await pollStatus();
   } finally {
     if (btn) { await sleep(300); btn.classList.remove('btn-ok'); btn.innerHTML = orig; btn.style.pointerEvents = ''; }
     applying = false; renderLast(); if (SR.phase === 'done') renderResult();

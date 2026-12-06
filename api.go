@@ -229,6 +229,22 @@ func registerAPIRoutes(mux *http.ServeMux, app *App) {
 		writeJSON(w, map[string]string{"status": "ok"})
 	})
 
+	mux.HandleFunc("/api/zapret/apply-strategy", func(w http.ResponseWriter, r *http.Request) {
+		if !requirePost(w, r) {
+			return
+		}
+		if err := app.ApplyZapretStrategy(r.URL.Query().Get("strategy")); err != nil {
+			if errors.Is(err, errZapretInvalidSelection) {
+				badRequest(w, err.Error())
+			} else {
+				serverError(w, err.Error())
+			}
+			return
+		}
+		writeJSON(w, map[string]string{"status": "ok"})
+		TriggerTrayUpdate()
+	})
+
 	mux.HandleFunc("/api/zapret/start", func(w http.ResponseWriter, r *http.Request) {
 		if !requirePost(w, r) {
 			return
