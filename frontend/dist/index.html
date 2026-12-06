@@ -1312,7 +1312,7 @@ function setPhase() {
 }
 function updateRun() {
   const [n, T0] = prog(), one = SR.mode === 'one', Tt = T0 || 1;
-  setArc(n / Tt, 'run'); setText($('#l1'), n + '/' + T0); setText($('#l2'), one ? 'проверяю цели' : SR.cur.startsWith('Повторная проверка:') ? 'перепроверяю лидеров' : eta()); setText($('#l3n'), one ? nm(SR.oneId) : SR.cur); setCore('i-search', Math.round(n / Tt * 100) + '%');
+  setArc(n / Tt, 'run'); setText($('#l1'), n + '/' + T0); setText($('#l2'), one ? 'проверяю цели' : eta()); setText($('#l3n'), one ? nm(SR.oneId) : SR.cur); setCore('i-search', Math.round(n / Tt * 100) + '%');
   setText($('#r-cnt'), 'Проверено ' + n + ' из ' + T0);
   if (one) setText($('#r-note'), n + ' из ' + T0);
 }

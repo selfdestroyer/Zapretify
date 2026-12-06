@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -277,24 +276,6 @@ func checkHTTP3(ctx context.Context, host string) string {
 		return "no_response"
 	}
 	return "reachable"
-}
-
-func combineYouTubeMeasurements(checks []YouTubeMeasurement) *YouTubeMeasurement {
-	if len(checks) == 0 {
-		return nil
-	}
-	out := checks[len(checks)-1]
-	var rates []VideoMeasurement
-	for _, check := range checks {
-		if check.Video.State == "ok" {
-			rates = append(rates, check.Video)
-		}
-	}
-	if len(rates) > 0 {
-		sort.Slice(rates, func(i, j int) bool { return rates[i].Mbps < rates[j].Mbps })
-		out.Video = rates[(len(rates)-1)/2]
-	}
-	return &out
 }
 
 func (m YouTubeMeasurement) reportLine() string {
