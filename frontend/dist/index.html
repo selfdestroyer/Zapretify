@@ -1258,7 +1258,7 @@ const PARAM_M = { all: 'Полный', dpi: 'Только DPI', https: 'Толь
 const TNAME = { all: 'Все', yt_discord: 'YouTube и Discord', blockcheck: 'Blockcheck' };
 const HINT_T = { all: 'YouTube, Discord, RuTracker, X, NTC Party, Cloudflare и эталон IANA', yt_discord: 'YouTube, Discord и проверка Cloudflare на Windows', blockcheck: 'RuTracker, NTC Party, X / Twitter, Cloudflare, IANA' };
 const HINT_M = { all: 'Блокировка DPI и задержка HTTPS. Рекомендуется', dpi: 'Ищет сброс соединения (RST) и потерю пакетов у ТСПУ', https: 'Замеряет задержку и код ответа сайта' };
-const SR = { mode: 'all', oneId: '', done: 0, total1: 0, phase: 'idle', total: 0, cur: '', scores: [], cfg: { targets: 'all', method: 'all' }, stopped: false, durs: [], best: null, baseline: [], youtubeBaseline: null, tone: 'ok', one: null, err: '', timer: null, lastAt: 0 };
+const SR = { mode: 'all', oneId: '', done: 0, total1: 0, phase: 'idle', total: 0, cur: '', scores: [], recommended: false, cfg: { targets: 'all', method: 'all' }, stopped: false, durs: [], best: null, baseline: [], youtubeBaseline: null, tone: 'ok', one: null, err: '', timer: null, lastAt: 0 };
 const prog = () => SR.mode === 'one' ? [SR.done, SR.total1] : [SR.scores.length, SR.total];
 const tcount = g => TARGETS[g].length || { all: 13, yt_discord: 8, blockcheck: 5 }[g];
 
@@ -1391,7 +1391,7 @@ async function pollSearch() {
   $('#s-stop').classList.remove('is-pending');
   if (st.error) { SR.err = 'Подбор прервался: ' + st.error; SR.phase = 'error'; }
   else if (!SR.scores.length) { SR.phase = 'idle'; toast('Подбор остановлен'); }
-  else { SR.phase = 'done'; SR.stopped = !!st.stopped; computeResult(); }
+  else { SR.phase = 'done'; SR.stopped = !!st.stopped; SR.recommended = !!st.best_strategy_id; computeResult(); }
   await loadLast();
   setPhase(); renderLast(); syncMode();
   if (SR.phase === 'done') renderResult();
@@ -1431,6 +1431,8 @@ function renderResult() {
   if (SR.mode === 'one') return renderOne();
   $('#d-all-l').textContent = 'Все результаты'; $('#d-redo-l').textContent = 'Новая проверка'; $('#win').classList.remove('one');
   const sorted = sortS(SR.scores), best = SR.best, tone = SR.tone, n = SR.scores.length;
+  const recommended = SR.recommended;
+  $('#win .win-h svg').style.display = recommended ? '' : 'none';
   $('#ph-done').dataset.tone = tone; $('#ph-done').classList.remove('showlist');
   setText($('#d-title'), SR.stopped ? 'Подбор остановлен' : { ok: 'Нашли подходящую стратегию', warn: 'Работает лишь частично', bad: 'Ничего не подошло' }[tone]);
   $('#d-lead').innerHTML = SR.stopped ? 'Проверено <b>' + n + ' из ' + SR.total + '</b>. Лучшая из проверенных — ниже. ' + (tone === 'ok' ? '' : 'Результат неполный.') : {
@@ -1458,14 +1460,19 @@ function renderResult() {
     if ($('#w-cmp').textContent) $('#w-cmp').append(' · ');
     $('#w-cmp').append(notes.join(' · '));
   }
-  applyBtn(best.id, tone, { ok: 'Применить стратегию', warn: 'Применить лучшую', bad: 'Всё равно применить' });
-  $('#d-diag').hidden = tone !== 'bad';
+  if (recommended) {
+    applyBtn(best.id, tone, { ok: 'Применить стратегию', warn: 'Применить лучшую', bad: 'Всё равно применить' });
+  } else {
+    $('#d-apply').hidden = true;
+  }
+  $('#d-diag').hidden = recommended && tone !== 'bad';
   setText($('#d-cnt'), '· ' + sorted.length); setText($('#l-title'), 'Все результаты · ' + sorted.length);
-  $('#l-rows').innerHTML = sorted.map((s, i) => '<div class="arow hasap' + (i === 0 ? ' best' : '') + '" title="' + esc(s.id) + '"><span class="rk">' + (i === 0 ? ico('i-star') : i + 1) + '</span><span class="nmx">' + esc(s.name) + '</span>' + tickHTML(s) + '<span class="sc">' + s.ok + '/' + s.total + '</span><span class="ms' + (s.startFail ? ' fail' : '') + '">' + (s.startFail ? 'ошибка' : s.ok ? s.ms + ' мс' : '—') + '</span><button class="btn btn-ghost btn-sm ap" data-id="' + esc(s.id) + '">Применить</button></div>').join('');
+  $('#l-rows').innerHTML = sorted.map((s, i) => '<div class="arow hasap' + (i === 0 && recommended ? ' best' : '') + '" title="' + esc(s.id + (s.runs ? ' · Прогонов: ' + s.runs : '')) + '"><span class="rk">' + (i === 0 && recommended ? ico('i-star') : i + 1) + '</span><span class="nmx">' + esc(s.name) + '</span>' + tickHTML(s) + '<span class="sc">' + s.ok + '/' + s.total + '</span><span class="ms' + (s.startFail ? ' fail' : '') + '">' + (s.startFail ? 'ошибка' : s.ok ? s.ms + ' мс' : '—') + '</span>' + (!s.startFail && s.total > 0 && s.ok * 5 >= s.total * 2 ? '<button class="btn btn-ghost btn-sm ap" data-id="' + esc(s.id) + '">Применить</button>' : '') + '</div>').join('');
 }
 const DPIL = { pass: 'DPI Pass', blocked_rst: 'ТСПУ · RST', blocked_timeout: 'ТСПУ · Drop', blocked_redirect: 'Редирект РКН', skipped: '—', error: 'ошибка' };
 function renderOne() {
   const s = SR.one, tone = SR.tone, ph = $('#ph-done');
+  $('#win .win-h svg').style.display = '';
   $('#w-video').hidden = true;
   ph.dataset.tone = tone; ph.classList.remove('showlist');
   $('#d-all-l').textContent = 'Все цели'; $('#d-redo-l').textContent = 'Проверить другую'; $('#win').classList.add('one');
