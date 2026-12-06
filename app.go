@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"zapretify/core/config"
 	"zapretify/core/logger"
+	"zapretify/core/macdaemon"
 	"zapretify/core/platform"
 	"zapretify/core/tgproxy"
 	"zapretify/core/updater"
@@ -175,7 +177,7 @@ func (a *App) GetStrategies(engineMode string) []zapret.Strategy {
 	catalog := a.registry.List()
 	strategies := make([]zapret.Strategy, 0, len(catalog))
 	for _, strategy := range catalog {
-		if strategy.SupportsEngine(engineMode) {
+		if strategy.SupportsEngine(engineMode) && platformSupportsStrategy(strategy) {
 			strategies = append(strategies, strategy)
 		}
 	}
@@ -194,7 +196,19 @@ func (a *App) isStrategyForEngine(id, engineMode string) bool {
 		return true
 	}
 	strategy, ok := a.registry.Find(id)
-	return ok && strategy.SupportsEngine(engineMode)
+	return ok && strategy.SupportsEngine(engineMode) && platformSupportsStrategy(*strategy)
+}
+
+func platformSupportsStrategy(strategy zapret.Strategy) bool {
+	return runtime.GOOS != "darwin" || macdaemon.SupportsStrategy(strategy)
+}
+
+// Protection requested can be true while the macOS daemon is waiting for the network.
+func (a *App) zapretRequested() bool {
+	if status, ok := a.runner.(interface{ ProtectionRequested() bool }); ok {
+		return status.ProtectionRequested()
+	}
+	return a.IsZapretRunning()
 }
 
 func (a *App) GetZapretStatus() map[string]interface{} {
@@ -602,7 +616,11 @@ func (a *App) snapshotZapretState() zapretState {
 	svcState, _, _ := zapret.GetServiceStatus()
 	st.serviceRunning = svcState == "RUNNING"
 	if a.runner != nil {
-		st.procRunning = a.runner.IsRunning()
+		if status, ok := a.runner.(interface{ ProtectionRequested() bool }); ok {
+			st.procRunning = status.ProtectionRequested()
+		} else {
+			st.procRunning = a.runner.IsRunning()
+		}
 		st.strategy = a.runner.GetActiveStrategy()
 	}
 	return st
@@ -677,12 +695,16 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 	time.Sleep(300 * time.Millisecond)
 
 	// 3. Выполняем проверку доступности целей
-	if err := zapret.CheckBenchmarkEngine(a.runner, strategyID); err != nil {
-		return zapret.BenchmarkResult{}, errors.Join(err, a.runner.Stop())
+	if runtime.GOOS == "windows" {
+		if err := zapret.CheckBenchmarkEngine(a.runner, strategyID); err != nil {
+			return zapret.BenchmarkResult{}, errors.Join(err, a.runner.Stop())
+		}
 	}
 	res := zapret.BenchmarkCurrentStrategy(strategyID, stratName, method, targetGroup)
-	if err := errors.Join(zapret.CheckBenchmarkEngine(a.runner, strategyID), a.runner.Stop()); err != nil {
-		return zapret.BenchmarkResult{}, err
+	if runtime.GOOS == "windows" {
+		if err := errors.Join(zapret.CheckBenchmarkEngine(a.runner, strategyID), a.runner.Stop()); err != nil {
+			return zapret.BenchmarkResult{}, err
+		}
 	}
 
 	// Записываем результат проверки в отдельный текстовый файл в папке программы (перезаписывая его)
@@ -695,6 +717,9 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 
 	// 4. Завершаем проверяемую стратегию (прежнее состояние Zapret вернётся через defer)
 	logger.Log("[Benchmark] Тест стратегии '%s' завершен (%d/%d доступно).", stratName, res.SuccessCount, res.TotalCount)
+	if runtime.GOOS != "windows" {
+		_ = a.runner.Stop()
+	}
 	time.Sleep(200 * time.Millisecond)
 
 	return res, nil
@@ -755,7 +780,7 @@ func (a *App) GetSingleBenchmarkStatus() SingleBenchmarkStatus {
 
 func (a *App) StartAutoBenchmark(method, targetGroup, sampleURL string) error {
 	var video *zapret.VideoBenchmark
-	if runtime.GOOS == "windows" && targetGroup != "blockcheck" {
+	if (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && targetGroup != "blockcheck" {
 		var err error
 		video, err = zapret.NewVideoBenchmark(sampleURL)
 		if err != nil {
@@ -914,7 +939,11 @@ func (a *App) startAssetSync(auto bool) error {
 					err = fmt.Errorf("внутренняя ошибка синхронизации: %v", r)
 				}
 			}()
-			summary, err = updater.UpdateCompatibleAssets(a.listsDir, a.appDir)
+			if runtime.GOOS == "darwin" {
+				summary, err = updater.UpdateCompatibleAssets(a.listsDir, a.appDir, validateMacAssetCatalog)
+			} else {
+				summary, err = updater.UpdateCompatibleAssets(a.listsDir, a.appDir)
+			}
 		}()
 		if err == nil && summary != nil && summary.Changed {
 			a.reloadAssets()
@@ -933,6 +962,24 @@ func (a *App) startAssetSync(auto bool) error {
 		a.syncMu.Unlock()
 	}()
 	return nil
+}
+
+func validateMacAssetCatalog(dir string) error {
+	file, err := os.Open(filepath.Join(dir, "strategies.json"))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	var catalog struct{ Strategies []zapret.Strategy }
+	if err := json.NewDecoder(file).Decode(&catalog); err != nil {
+		return err
+	}
+	for _, strategy := range catalog.Strategies {
+		if macdaemon.SupportsStrategy(strategy) {
+			return nil
+		}
+	}
+	return fmt.Errorf("в обновлённом каталоге Flowseal нет стратегий для macOS")
 }
 
 // reloadAssets applies bases rewritten on disk: strategies are re-read and a fresh

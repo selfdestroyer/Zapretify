@@ -27,7 +27,7 @@ func (a *App) SwitchProtection(action string) error {
 	}
 	if action == "stop" || action == "restart" {
 		var stopErrors []error
-		if a.IsZapretRunning() {
+		if a.zapretRequested() {
 			if err := a.StopZapret(); err != nil {
 				stopErrors = append(stopErrors, fmt.Errorf("Zapret: %w", err))
 			}
@@ -46,7 +46,7 @@ func (a *App) SwitchProtection(action string) error {
 }
 
 func startupComponents(cfg *config.Config, goos string) (zapret, telegram bool) {
-	if goos == "windows" && cfg.App.StartMinimized {
+	if (goos == "windows" || goos == "darwin") && cfg.App.StartMinimized {
 		return cfg.App.LaunchZapret, cfg.App.LaunchTelegram
 	}
 	return cfg.Zapret.AutostartService && cfg.Zapret.ServiceMode, cfg.TGProxy.Autostart
@@ -54,7 +54,7 @@ func startupComponents(cfg *config.Config, goos string) (zapret, telegram bool) 
 
 func (a *App) startProtectionComponents(cfg *config.Config, zapret, telegram bool) error {
 	var startErrors []error
-	if zapret && !a.IsZapretRunning() {
+	if zapret && !a.zapretRequested() {
 		if err := a.StartZapret(cfg.Zapret.Strategy); err != nil {
 			startErrors = append(startErrors, fmt.Errorf("Zapret: %w", err))
 		}

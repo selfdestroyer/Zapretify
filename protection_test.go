@@ -31,27 +31,27 @@ func TestSwitchProtectionChecksStrategyOnlyWhenZapretIsSelected(t *testing.T) {
 	}
 }
 
-func TestWindowsMinimizedStartupUsesMasterSelections(t *testing.T) {
+func TestMinimizedStartupUsesMasterSelections(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.App.StartMinimized = true
 	cfg.TGProxy.Autostart = true
 	cfg.Zapret.AutostartService = true
 	cfg.Zapret.ServiceMode = true
-	for _, choices := range []struct{ zapret, telegram bool }{
-		{true, true},
-		{true, false},
-		{false, true},
-		{false, false},
-	} {
-		cfg.App.LaunchZapret = choices.zapret
-		cfg.App.LaunchTelegram = choices.telegram
-		z, tg := startupComponents(cfg, "windows")
-		if z != choices.zapret || tg != choices.telegram {
-			t.Errorf("selected %+v, got Zapret=%v Telegram=%v", choices, z, tg)
-		}
-	}
 	for _, goos := range []string{"windows", "darwin"} {
-		cfg.App.StartMinimized = goos == "darwin"
+		cfg.App.StartMinimized = true
+		for _, choices := range []struct{ zapret, telegram bool }{
+			{true, true},
+			{true, false},
+			{false, true},
+			{false, false},
+		} {
+			cfg.App.LaunchZapret = choices.zapret
+			cfg.App.LaunchTelegram = choices.telegram
+			z, tg := startupComponents(cfg, goos)
+			if z != choices.zapret || tg != choices.telegram {
+				t.Errorf("%s selected %+v, got Zapret=%v Telegram=%v", goos, choices, z, tg)
+			}
+		}
+		cfg.App.StartMinimized = false
 		z, tg := startupComponents(cfg, goos)
 		if !z || !tg {
 			t.Errorf("%s standard startup did not preserve component autostart", goos)

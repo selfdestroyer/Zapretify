@@ -700,7 +700,7 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 		var scores []StrategyScore
 		var previousStrategy Strategy
 		testTargets := GetTargetsByGroup(targetGroup)
-		advanced := runtime.GOOS == "windows"
+		advanced := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 		hasControl := false
 		for _, t := range testTargets {
 			hasControl = hasControl || t.Category == "baseline"
@@ -759,7 +759,7 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 			default:
 			}
 
-			if advanced && previousStrategy.ID != "" && previousStrategy.UsesZapret2() != strat.UsesZapret2() {
+			if runtime.GOOS == "windows" && previousStrategy.ID != "" && previousStrategy.UsesZapret2() != strat.UsesZapret2() {
 				logger.Log("[AutoBenchmark] Смена ядра: %s → %s. Пауза %s после остановки предыдущего процесса.",
 					previousStrategy.ID, strat.ID, benchmarkEngineSwitchPause)
 				select {
@@ -792,7 +792,9 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 				consecutiveStartFailures = 0
 				anyStarted = true
 				previousStrategy = strat
-				runErr = CheckBenchmarkEngine(runner, strat.ID)
+				if runtime.GOOS == "windows" {
+					runErr = CheckBenchmarkEngine(runner, strat.ID)
+				}
 				if runErr == nil {
 					var videoResult <-chan YouTubeMeasurement
 					if advanced && video != nil {
@@ -803,7 +805,9 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 						result := <-videoResult
 						youtube = &result
 					}
-					runErr = CheckBenchmarkEngine(runner, strat.ID)
+					if runtime.GOOS == "windows" {
+						runErr = CheckBenchmarkEngine(runner, strat.ID)
+					}
 				}
 				if stopErr := runner.Stop(); stopErr != nil {
 					logger.Log("[AutoBenchmark] Не удалось остановить движок после %s: %v", strat.Name, stopErr)
