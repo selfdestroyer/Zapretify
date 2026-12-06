@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"zapretify/core/logger"
@@ -99,6 +101,31 @@ type BenchmarkResult struct {
 	IsWorking    bool           `json:"is_working"`
 }
 
+func setTargetNetworkError(result *TargetResult, stage string, err error) {
+	result.DPIStatus = "error"
+	var dnsError *net.DNSError
+	var networkError net.Error
+	switch {
+	case errors.As(err, &dnsError):
+		result.DPIMessage = "DNS: не удалось разрешить имя"
+		if dnsError.Timeout() {
+			result.DPIMessage = "DNS: таймаут разрешения имени"
+		}
+	case errors.Is(err, syscall.ECONNREFUSED):
+		result.DPIMessage = stage + ": соединение отклонено"
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		result.DPIMessage = stage + ": нет маршрута до ресурса"
+	case errors.Is(err, syscall.ECONNRESET):
+		result.DPIStatus = "blocked_rst"
+		result.DPIMessage = stage + ": соединение сброшено"
+	case errors.As(err, &networkError) && networkError.Timeout():
+		result.DPIStatus = "blocked_timeout"
+		result.DPIMessage = stage + ": таймаут"
+	default:
+		result.DPIMessage = stage + ": ошибка соединения"
+	}
+}
+
 // CheckTarget выполняет детальную диагностику ресурса по методам HTTPS (пинг/задержка) и DPI (фильтрация ТСПУ)
 func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duration) TargetResult {
 	if checkMethod == "" {
@@ -156,15 +183,8 @@ func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duratio
 			if strings.Contains(errStr, "dpi_redirect_rkn") {
 				res.DPIStatus = "blocked_redirect"
 				res.DPIMessage = "Блокировка ТСПУ (Редирект РКН)"
-			} else if strings.Contains(errStr, "reset") || strings.Contains(errStr, "forcibly closed") {
-				res.DPIStatus = "blocked_rst"
-				res.DPIMessage = "Блокировка ТСПУ (TCP RST)"
-			} else if strings.Contains(errStr, "timeout") || strings.Contains(errStr, "deadline") {
-				res.DPIStatus = "blocked_timeout"
-				res.DPIMessage = "Блокировка ТСПУ (Таймаут/Дроп)"
 			} else {
-				res.DPIStatus = "error"
-				res.DPIMessage = "Недоступен"
+				setTargetNetworkError(&res, "HTTPS", err)
 			}
 			return res
 		}
@@ -174,6 +194,9 @@ func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duratio
 		res.Success = resp.StatusCode > 0 && resp.StatusCode < 500
 		res.DPIStatus = "pass"
 		res.DPIMessage = "HTTPS доступен ✓"
+		if !res.Success {
+			res.DPIMessage = fmt.Sprintf("HTTPS: ответ HTTP %d", res.Code)
+		}
 		return res
 	}
 
@@ -183,15 +206,7 @@ func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duratio
 	if err != nil {
 		elapsed := float64(time.Since(start).Microseconds()) / 1000.0
 		res.LatencyMs = elapsed
-		res.Success = false
-		errStr := strings.ToLower(err.Error())
-		if strings.Contains(errStr, "reset") || strings.Contains(errStr, "forcibly closed") {
-			res.DPIStatus = "blocked_rst"
-			res.DPIMessage = "Блокировка ТСПУ (TCP RST)"
-		} else {
-			res.DPIStatus = "blocked_timeout"
-			res.DPIMessage = "Недоступен (TCP таймаут)"
-		}
+		setTargetNetworkError(&res, "TCP", err)
 		return res
 	}
 	defer tcpConn.Close()
@@ -203,23 +218,9 @@ func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duratio
 	})
 	_ = tlsConn.SetDeadline(time.Now().Add(timeout))
 
-	err = tlsConn.Handshake()
-	elapsed := float64(time.Since(start).Microseconds()) / 1000.0
-	res.LatencyMs = elapsed
-
-	if err != nil {
-		res.Success = false
-		errStr := strings.ToLower(err.Error())
-		if strings.Contains(errStr, "reset") || strings.Contains(errStr, "forcibly closed") {
-			res.DPIStatus = "blocked_rst"
-			res.DPIMessage = "Блокировка ТСПУ (TCP RST)"
-		} else if strings.Contains(errStr, "timeout") || strings.Contains(errStr, "deadline") {
-			res.DPIStatus = "blocked_timeout"
-			res.DPIMessage = "Блокировка ТСПУ (Дроп ClientHello)"
-		} else {
-			res.DPIStatus = "error"
-			res.DPIMessage = "Сбой TLS соединения"
-		}
+	if err := tlsConn.Handshake(); err != nil {
+		res.LatencyMs = float64(time.Since(start).Microseconds()) / 1000.0
+		setTargetNetworkError(&res, "TLS", err)
 		return res
 	}
 	defer tlsConn.Close()
@@ -227,23 +228,17 @@ func CheckTarget(target TargetEndpoint, checkMethod string, timeout time.Duratio
 	// Двусторонний обмен данными поверх TLS: отправка HTTP HEAD для валидации канала
 	httpReq := fmt.Sprintf("HEAD / HTTP/1.1\r\nHost: %s\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\nConnection: close\r\n\r\n", target.Host)
 	_ = tlsConn.SetDeadline(time.Now().Add(timeout))
-	_, err = tlsConn.Write([]byte(httpReq))
-	if err != nil {
-		res.Success = false
-		res.DPIStatus = "blocked_rst"
-		res.DPIMessage = "Сброс соединения после SNI"
+	if _, err := tlsConn.Write([]byte(httpReq)); err != nil {
+		res.LatencyMs = float64(time.Since(start).Microseconds()) / 1000.0
+		setTargetNetworkError(&res, "HTTP: отправка запроса", err)
 		return res
 	}
 
 	reader := bufio.NewReader(tlsConn)
 	statusLine, err := reader.ReadString('\n')
+	res.LatencyMs = float64(time.Since(start).Microseconds()) / 1000.0
 	if err != nil {
-		res.DPIStatus = "error"
-		res.DPIMessage = "Соединение прервалось до HTTP-ответа"
-		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-			res.DPIStatus = "blocked_timeout"
-			res.DPIMessage = "Таймаут ожидания HTTP-ответа после TLS"
-		}
+		setTargetNetworkError(&res, "HTTP: ожидание ответа", err)
 		return res
 	}
 
@@ -503,6 +498,8 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 			result := "нет ответа"
 			if target.Success {
 				result = "доступен"
+			} else if target.DPIMessage != "" {
+				result = target.DPIMessage
 			}
 			sb.WriteString(fmt.Sprintf("- %s: %s\n", target.Name, result))
 		}
@@ -575,13 +572,15 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 		sb.WriteString(fmt.Sprintf("ДЕТАЛИЗАЦИЯ ПОБЕДИТЕЛЯ (#1 %s):\n", winner.StrategyName))
 		sb.WriteString("--------------------------------------------------------------------------------\n")
 		for j, r := range winner.Results {
-			resVerdict := "✗ Заблокирован"
+			resVerdict := "✗ Нет ответа"
 			if r.Success {
 				resVerdict = "✓ Доступен"
+			} else if r.DPIMessage != "" {
+				resVerdict = "✗ " + r.DPIMessage
 			}
 			pingVal := fmt.Sprintf("%.0f ms", r.LatencyMs)
 			if r.LatencyMs < 0 {
-				pingVal = "Таймаут"
+				pingVal = "—"
 			}
 			sb.WriteString(fmt.Sprintf("[%d] %-24s | DPI: %-16s | HTTPS: %-8s (%d) | %s\n", j+1, r.Name, r.DPIStatus, pingVal, r.Code, resVerdict))
 		}
