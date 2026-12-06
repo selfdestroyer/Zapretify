@@ -93,6 +93,7 @@ func TestAPIMethodNotAllowed(t *testing.T) {
 
 	postOnlyRoutes := []string{
 		"/api/zapret/start",
+		"/api/zapret/apply-strategy",
 		"/api/zapret/stop",
 		"/api/zapret/install-service",
 		"/api/zapret/remove-service",
@@ -335,5 +336,24 @@ func TestAPIStartUnknownStrategyRejected(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("strategy %q: expected 400, got %d", id, rec.Code)
 		}
+	}
+}
+
+func TestAPIApplyStrategyRequiresValidSelection(t *testing.T) {
+	engine := &fakeEngine{running: true, strategy: "general_alt"}
+	app := &App{cfg: config.DefaultConfig(), runner: engine, registry: &zapret.StrategyRegistry{}}
+	mux := http.NewServeMux()
+	registerAPIRoutes(mux, app)
+
+	for _, query := range []string{"", "?strategy=unknown"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/zapret/apply-strategy"+query, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("want 400 for %q, got %d: %s", query, rec.Code, rec.Body.String())
+		}
+	}
+	if !engine.IsRunning() || engine.GetActiveStrategy() != "general_alt" || engine.stops != 0 {
+		t.Fatal("invalid selection changed the active engine")
 	}
 }
