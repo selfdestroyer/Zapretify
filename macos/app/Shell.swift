@@ -279,17 +279,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func toggleZapret() { callAPI(zapretOn || zapretWaiting ? "/api/zapret/stop" : "/api/zapret/start") }
     @objc private func toggleProtection() {
         let action = zapretOn || zapretWaiting || tgOn ? "stop" : "start"
-        callAPI("/api/protection?action=" + action)
+        callAPI("/api/protection", query: [URLQueryItem(name: "action", value: action)])
     }
     @objc private func toggleTG() { callAPI(tgOn ? "/api/tg/stop" : "/api/tg/start") }
 
     // MARK: core API (the same session token as the UI)
 
-    private func apiRequest(_ path: String, post: Bool) -> URLRequest? {
+    private func apiRequest(_ path: String, query: [URLQueryItem] = [], post: Bool) -> URLRequest? {
         guard let ui = uiURL, var c = URLComponents(url: ui, resolvingAgainstBaseURL: false),
               let token = c.queryItems?.first(where: { $0.name == "token" })?.value else { return nil }
         c.path = path
-        c.queryItems = nil
+        c.queryItems = query.isEmpty ? nil : query
         guard let url = c.url else { return nil }
         var r = URLRequest(url: url, timeoutInterval: post ? 90 : 5)
         r.httpMethod = post ? "POST" : "GET"
@@ -313,8 +313,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }.resume()
     }
 
-    private func callAPI(_ path: String) {
-        guard let req = apiRequest(path, post: true) else { return }
+    private func callAPI(_ path: String, query: [URLQueryItem] = []) {
+        guard let req = apiRequest(path, query: query, post: true) else { return }
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
             DispatchQueue.main.async {
                 if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
