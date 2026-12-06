@@ -64,26 +64,52 @@ func summarizeBenchmarkRuns(score StrategyScore, runs [][]TargetResult, baseline
 	return score
 }
 
+// Only suggest applying strategies that open at least 40% of the measured targets.
+func benchmarkCanRecommend(success, total int) bool {
+	return total > 0 && success*5 >= total*2
+}
+
+// Retest the original leaders, then confirm an unchecked contender if it can lead the full ranking.
+func benchmarkRetestCandidates(scores []StrategyScore, firstBatch bool) []int {
+	if !firstBatch && (len(scores) == 0 || scores[0].Runs > 1 || !benchmarkCanRecommend(scores[0].SuccessCount, scores[0].TotalCount)) {
+		return nil
+	}
+	var candidates []int
+	for i, score := range scores {
+		if score.StartFailed || score.SuccessCount == 0 || score.Runs > 1 {
+			continue
+		}
+		if !firstBatch && !benchmarkCanRecommend(score.SuccessCount, score.TotalCount) {
+			break
+		}
+		candidates = append(candidates, i)
+		if len(candidates) == benchmarkRetestCount {
+			break
+		}
+	}
+	return candidates
+}
+
 func sortBenchmarkScores(scores []StrategyScore, advanced bool) {
 	sort.SliceStable(scores, func(i, j int) bool {
 		a, b := scores[i], scores[j]
+		if a.StartFailed != b.StartFailed {
+			return !a.StartFailed
+		}
+		if a.SuccessCount != b.SuccessCount {
+			return a.SuccessCount > b.SuccessCount
+		}
 		if advanced {
-			if a.StartFailed != b.StartFailed {
-				return !a.StartFailed
-			}
-			if (a.SuccessCount > 0) != (b.SuccessCount > 0) {
-				return a.SuccessCount > 0
-			}
 			if a.BreaksControl != b.BreaksControl {
 				return !a.BreaksControl
+			}
+			if (a.Runs > 1) != (b.Runs > 1) {
+				return a.Runs > 1
 			}
 			aRating, bRating := benchmarkRating(a), benchmarkRating(b)
 			if aRating != bRating {
 				return aRating > bRating
 			}
-		}
-		if a.SuccessCount != b.SuccessCount {
-			return a.SuccessCount > b.SuccessCount
 		}
 		return a.AvgLatencyMs < b.AvgLatencyMs
 	})

@@ -661,7 +661,7 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 					logger.Log("[AutoBenchmark] Итоговый отчет авто-бенчмарка успешно сохранен в: %s", reportPath)
 				}
 			}
-			if appDir != "" && currentStatus.Error == "" && currentStatus.BestStrategyID != "" {
+			if appDir != "" && currentStatus.Error == "" && len(currentStatus.Leaderboard) > 0 {
 				if err := SaveLastBenchmark(appDir, LastBenchmarkFromStatus(currentStatus, time.Now())); err != nil {
 					logger.Log("[AutoBenchmark] Не удалось сохранить результат подбора: %v", err)
 				}
@@ -829,49 +829,47 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 		}
 
 		sortBenchmarkScores(scores, advanced)
-		if advanced && !stopped && ctx.Err() == nil {
-			finalists := 0
-			for finalists < len(scores) && finalists < benchmarkRetestCount && scores[finalists].SuccessCount > 0 && !scores[finalists].StartFailed {
-				finalists++
-			}
-			for pass := 0; pass < benchmarkExtraRuns && ctx.Err() == nil; pass++ {
-				for i := 0; i < finalists && ctx.Err() == nil; i++ {
-					score := scores[i]
-					autoBenchMu.Lock()
-					autoBenchStatus.CurrentStrategy = "Повторная проверка: " + score.StrategyName
-					autoBenchMu.Unlock()
-					var checked []TargetResult
-					if err := runner.Start(score.StrategyID, binDir, listsDir, gameFilterMode, gameTCP, gameUDP); err == nil {
-						var videoResult <-chan YouTubeMeasurement
-						if video != nil {
-							videoResult = measureVideo()
+		if advanced && !stopped {
+			for firstBatch := true; ctx.Err() == nil; firstBatch = false {
+				candidates := benchmarkRetestCandidates(scores, firstBatch)
+				if len(candidates) == 0 {
+					break
+				}
+				for pass := 0; pass < benchmarkExtraRuns && ctx.Err() == nil; pass++ {
+					for _, i := range candidates {
+						if ctx.Err() != nil {
+							break
 						}
-						checked = measure()
-						if videoResult != nil {
-							videoChecks[score.StrategyID] = append(videoChecks[score.StrategyID], <-videoResult)
-							score.YouTube = combineYouTubeMeasurements(videoChecks[score.StrategyID])
+						score := scores[i]
+						autoBenchMu.Lock()
+						autoBenchStatus.CurrentStrategy = "Повторная проверка: " + score.StrategyName
+						autoBenchMu.Unlock()
+						var checked []TargetResult
+						if err := runner.Start(score.StrategyID, binDir, listsDir, gameFilterMode, gameTCP, gameUDP); err == nil {
+							var videoResult <-chan YouTubeMeasurement
+							if video != nil {
+								videoResult = measureVideo()
+							}
+							checked = measure()
+							if videoResult != nil {
+								videoChecks[score.StrategyID] = append(videoChecks[score.StrategyID], <-videoResult)
+								score.YouTube = combineYouTubeMeasurements(videoChecks[score.StrategyID])
+							}
+							_ = runner.Stop()
+						} else {
+							checked = append([]TargetResult(nil), runs[score.StrategyID][0]...)
+							for j := range checked {
+								checked[j].Success = false
+								checked[j].LatencyMs = -1
+								checked[j].DPIStatus = "error"
+							}
 						}
-						_ = runner.Stop()
-					} else {
-						checked = append([]TargetResult(nil), runs[score.StrategyID][0]...)
-						for j := range checked {
-							checked[j].Success = false
-							checked[j].LatencyMs = -1
-							checked[j].DPIStatus = "error"
+						if ctx.Err() == nil {
+							runs[score.StrategyID] = append(runs[score.StrategyID], checked)
+							scores[i] = summarizeBenchmarkRuns(score, runs[score.StrategyID], baseline)
 						}
 					}
-					if ctx.Err() == nil {
-						runs[score.StrategyID] = append(runs[score.StrategyID], checked)
-						scores[i] = summarizeBenchmarkRuns(score, runs[score.StrategyID], baseline)
-					}
 				}
-			}
-			if ctx.Err() == nil {
-				sortBenchmarkScores(scores[:finalists], true)
-				for i := range scores {
-					scores[i].Rank = i + 1
-				}
-			} else {
 				sortBenchmarkScores(scores, true)
 			}
 		}
@@ -882,7 +880,8 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 		autoBenchStatus.Leaderboard = scores
 		autoBenchStatus.Results = scores
 		autoBenchStatus.Stopped = stopped
-		if len(scores) > 0 {
+		if len(scores) > 0 && !scores[0].StartFailed && benchmarkCanRecommend(scores[0].SuccessCount, scores[0].TotalCount) &&
+			(!advanced || scores[0].Runs == 1+benchmarkExtraRuns) {
 			autoBenchStatus.BestStrategyID = scores[0].StrategyID
 			autoBenchStatus.BestStrategyName = scores[0].StrategyName
 			logger.Log("[AutoBenchmark] 🏆 Лучшая стратегия: %s (%s)", scores[0].StrategyName, scores[0].StrategyID)
