@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var lastMouseDown: NSEvent?
     private var trayMenu: NSMenu!
     private var zapretOn = false
+    private var zapretWaiting = false
     private var tgOn = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -229,13 +230,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         menu.addItem(.separator())
         menu.addItem(withTitle: "Открыть Zapretify", action: #selector(showWindow), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: zapretOn ? "Выключить Zapret" : "Включить Zapret", action: #selector(toggleZapret), keyEquivalent: "").target = self
+        menu.addItem(withTitle: zapretOn || zapretWaiting || tgOn ? "Остановить все компоненты" : "Запустить выбранные компоненты",
+                     action: #selector(toggleProtection), keyEquivalent: "").target = self
+        menu.addItem(withTitle: zapretOn || zapretWaiting ? "Выключить Zapret" : "Включить Zapret", action: #selector(toggleZapret), keyEquivalent: "").target = self
         menu.addItem(withTitle: tgOn ? "Выключить Telegram-прокси" : "Включить Telegram-прокси", action: #selector(toggleTG), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Выйти из Zapretify", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
     private func statusText() -> String {
+        if zapretWaiting { return "Zapret ожидает сеть" }
         switch (zapretOn, tgOn) {
         case (true, true): return "Защита активна: Zapret и Telegram"
         case (true, false): return "Zapret работает"
@@ -250,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private lazy var logo: NSImage? = NSImage(named: "Zapretify")
 
     private func updateStatusIcon() {
-        let dot: NSColor = zapretOn && tgOn ? .systemGreen : zapretOn || tgOn ? .systemOrange : .systemRed
+        let dot: NSColor = zapretOn && tgOn ? .systemGreen : zapretOn || zapretWaiting || tgOn ? .systemOrange : .systemRed
         let size = NSSize(width: 20, height: 18)
         let image = NSImage(size: size, flipped: false) { [weak self] _ in
             // The logo has a dark square background: round its corners like an app icon.
@@ -272,16 +276,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         statusItem.button?.toolTip = "Zapretify — " + statusText()
     }
 
-    @objc private func toggleZapret() { callAPI(zapretOn ? "/api/zapret/stop" : "/api/zapret/start") }
+    @objc private func toggleZapret() { callAPI(zapretOn || zapretWaiting ? "/api/zapret/stop" : "/api/zapret/start") }
+    @objc private func toggleProtection() {
+        let action = zapretOn || zapretWaiting || tgOn ? "stop" : "start"
+        callAPI("/api/protection", query: [URLQueryItem(name: "action", value: action)])
+    }
     @objc private func toggleTG() { callAPI(tgOn ? "/api/tg/stop" : "/api/tg/start") }
 
     // MARK: core API (the same session token as the UI)
 
-    private func apiRequest(_ path: String, post: Bool) -> URLRequest? {
+    private func apiRequest(_ path: String, query: [URLQueryItem] = [], post: Bool) -> URLRequest? {
         guard let ui = uiURL, var c = URLComponents(url: ui, resolvingAgainstBaseURL: false),
               let token = c.queryItems?.first(where: { $0.name == "token" })?.value else { return nil }
         c.path = path
-        c.queryItems = nil
+        c.queryItems = query.isEmpty ? nil : query
         guard let url = c.url else { return nil }
         var r = URLRequest(url: url, timeoutInterval: post ? 90 : 5)
         r.httpMethod = post ? "POST" : "GET"
@@ -294,17 +302,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
             guard let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let z = (obj["zapret"] as? [String: Any])?["is_running"] as? Bool ?? false
+            let waiting = (obj["service"] as? [String: Any])?["waiting_for_network"] as? Bool ?? false
             let t = obj["tg_proxy"] as? Bool ?? false
             DispatchQueue.main.async {
                 self?.zapretOn = z
+                self?.zapretWaiting = waiting
                 self?.tgOn = t
                 self?.updateStatusIcon()
             }
         }.resume()
     }
 
-    private func callAPI(_ path: String) {
-        guard let req = apiRequest(path, post: true) else { return }
+    private func callAPI(_ path: String, query: [URLQueryItem] = []) {
+        guard let req = apiRequest(path, query: query, post: true) else { return }
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
             DispatchQueue.main.async {
                 if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {

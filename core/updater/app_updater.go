@@ -101,6 +101,9 @@ func CheckAppUpdate(_ string) (*UpdateCheckResult, error) {
 	if runtime.GOOS == "windows" {
 		return checkWindowsUpdate(ctx, client, endpoint, repo, CurrentVersion)
 	}
+	if runtime.GOOS == "darwin" {
+		return checkMacUpdate(ctx, client, endpoint, repo, CurrentVersion, runtime.GOARCH)
+	}
 	var rel GithubRelease
 	if _, err := fetchGitHubReleaseJSON(ctx, client, endpoint+"/latest", &rel); err != nil {
 		return nil, err

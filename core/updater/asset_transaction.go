@@ -12,11 +12,11 @@ import (
 
 // UpdateCompatibleAssets stages the pinned Flowseal 1.x resources on disk.
 // A failed download never leaves a partially updated catalog or asset set.
-func UpdateCompatibleAssets(listsDir, appDir string) (*AssetUpdateSummary, error) {
-	return updateCompatibleAssets(listsDir, appDir, UpdateUpstreamAssets)
+func UpdateCompatibleAssets(listsDir, appDir string, validators ...func(string) error) (*AssetUpdateSummary, error) {
+	return updateCompatibleAssets(listsDir, appDir, UpdateUpstreamAssets, validators...)
 }
 
-func updateCompatibleAssets(listsDir, appDir string, sync func(string, string) (*AssetUpdateSummary, error)) (*AssetUpdateSummary, error) {
+func updateCompatibleAssets(listsDir, appDir string, sync func(string, string) (*AssetUpdateSummary, error), validators ...func(string) error) (*AssetUpdateSummary, error) {
 	previous, err := PrepareAssetsBackup(listsDir, appDir)
 	if err != nil {
 		return nil, fmt.Errorf("не удалось сохранить текущие базы: %w", err)
@@ -41,6 +41,12 @@ func updateCompatibleAssets(listsDir, appDir string, sync func(string, string) (
 	}
 	if len(summary.UpdatedFiles) == 0 {
 		return summary, nil
+	}
+
+	for _, validate := range validators {
+		if err := validate(work); err != nil {
+			return nil, fmt.Errorf("каталог не прошёл проверку: %w", err)
+		}
 	}
 
 	livePaths := assetPaths(listsDir, appDir)

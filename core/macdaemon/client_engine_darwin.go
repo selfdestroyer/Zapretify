@@ -61,8 +61,14 @@ func (DaemonEngine) IsRunning() bool {
 
 func (DaemonEngine) GetActiveStrategy() string {
 	resp, err := Call(Request{Cmd: CmdStatus}, statusTimeout)
-	if err != nil || !resp.Running {
+	if err != nil || (!resp.Running && !resp.WaitingForNetwork) {
 		return ""
 	}
 	return resp.Strategy
+}
+
+// ProtectionRequested includes the time spent waiting for a usable network.
+func (DaemonEngine) ProtectionRequested() bool {
+	resp, err := Call(Request{Cmd: CmdStatus}, statusTimeout)
+	return err == nil && (resp.Running || resp.WaitingForNetwork)
 }

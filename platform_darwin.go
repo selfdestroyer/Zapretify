@@ -111,6 +111,9 @@ func addPlatformReport(b *strings.Builder) {
 	}
 	resp, err := macdaemon.Call(macdaemon.Request{Cmd: macdaemon.CmdStatus}, 3*time.Second)
 	if err != nil {
+		if resp.WaitingForNetwork {
+			b.WriteString("Состояние обхода: ожидание сети\n")
+		}
 		fmt.Fprintf(b, "Служба Zapretify: недоступна (%v)\n", err)
 	} else {
 		fmt.Fprintf(b, "Служба Zapretify: версия=%s, движок=%v, стратегия=%s, PID=%d, интерфейс=%s, при загрузке=%v\n",
@@ -158,11 +161,13 @@ func addPlatformReport(b *strings.Builder) {
 
 // serviceState describes the root service for the UI: the app cannot bypass anything without it.
 type serviceState struct {
-	Installed bool   `json:"installed"`
-	OK        bool   `json:"ok"`       // answers on the socket
-	Outdated  bool   `json:"outdated"` // built from another app version: reinstall from this app
-	Version   string `json:"version,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Installed         bool   `json:"installed"`
+	OK                bool   `json:"ok"`       // answers on the socket
+	Outdated          bool   `json:"outdated"` // built from another app version: reinstall from this app
+	Version           string `json:"version,omitempty"`
+	Error             string `json:"error,omitempty"`
+	WaitingForNetwork bool   `json:"waiting_for_network,omitempty"`
+	LastExit          string `json:"last_exit,omitempty"`
 }
 
 const daemonPlist = "/Library/LaunchDaemons/" + macdaemon.Label + ".plist"
@@ -186,6 +191,8 @@ func macServiceState() any {
 	if resp, err := macdaemon.Call(macdaemon.Request{Cmd: macdaemon.CmdStatus}, 2*time.Second); err == nil {
 		st.Installed, st.OK, st.Version = true, true, resp.Version
 		st.Outdated = resp.Version != config.Version
+		st.WaitingForNetwork = resp.WaitingForNetwork
+		st.LastExit = resp.LastExit
 	} else {
 		st.Error = err.Error()
 	}

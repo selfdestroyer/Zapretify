@@ -72,61 +72,60 @@ button,input,select{font-family:inherit;color:inherit}
 
 /* ---------- ГЛАВНЫЙ ЭКРАН ---------- */
 .mac .windows-only{display:none!important}
-html:not(.mac) .app{min-width:0;min-height:0}
-html:not(.mac) #scr-main .body{gap:9px;padding-bottom:13px}
-html:not(.mac) #scr-main .hero{flex:1;min-height:0;justify-content:center;flex-direction:column;gap:8px;
+.app{min-width:0;min-height:0}
+#scr-main .body{gap:9px;padding-bottom:13px}
+#scr-main .hero{flex:1;min-height:0;justify-content:center;flex-direction:column;gap:8px;
   padding:0;background:none;border:0;border-radius:0;overflow:visible}
-html:not(.mac) #scr-main .hero::before{inset:-14px 0 -12px;background:radial-gradient(235px 118px at 50% 46%,rgba(var(--tone-rgb),.14),transparent 75%)}
-html:not(.mac) #scr-main .hero-ico{display:none}
-html:not(.mac) #scr-main .hero-txt{order:1;flex:none;text-align:center;max-width:100%;min-height:38px;position:relative}
-html:not(.mac) #scr-main .hero-txt p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:54ch}
-html:not(.mac) #btn-master{align-self:center;display:grid;place-items:center;min-width:0;
+#scr-main .hero::before{inset:-14px 0 -12px;background:radial-gradient(235px 118px at 50% 46%,rgba(var(--tone-rgb),.14),transparent 75%)}
+#scr-main .hero-ico{display:none}
+#scr-main .hero-txt{order:1;flex:none;text-align:center;max-width:100%;min-height:38px;position:relative}
+#scr-main .hero-txt p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:54ch}
+#btn-master{align-self:center;display:grid;place-items:center;min-width:0;
   --power-size:clamp(68px,calc(100vh - 238px),114px);width:var(--power-size);height:var(--power-size);padding:0;border-radius:50%;
   isolation:isolate;color:#c1c4d6;background:radial-gradient(circle at 50% 23%,#292b41,#191b29 72%);
   border:1px solid #3c3e55;box-shadow:0 10px 24px #08091088,inset 0 1px 0 #ffffff17;
   transition:color .35s,border-color .35s,box-shadow .45s,filter .2s,transform .15s}
-html:not(.mac) #btn-master:hover{filter:brightness(1.16)}
-html:not(.mac) #btn-master:active{transform:scale(.94)}
-html:not(.mac) #btn-master .power-icon{width:43%;height:43%;stroke-width:1.75}
-html:not(.mac) #btn-master :is(.spin,#master-lbl){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.mac #btn-master .power-icon{display:none}
-html:not(.mac) .hero[data-state=on] #btn-master{color:#a7f2c4;border-color:#509c71;
+#btn-master:hover{filter:brightness(1.16)}
+#btn-master:active{transform:scale(.94)}
+#btn-master .power-icon{width:43%;height:43%;stroke-width:1.75}
+#btn-master :is(.spin,#master-lbl){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.hero[data-state=on] #btn-master{color:#a7f2c4;border-color:#509c71;
   background:radial-gradient(circle at 48% 25%,#2b503d,#182d2b 74%);
   box-shadow:0 0 0 5px #54b27912,0 0 28px #54b27942,inset 0 1px 0 #a7f2c42b}
-html:not(.mac) .hero[data-state=partial] #btn-master{color:var(--amber);border-color:#765934;
+.hero[data-state=partial] #btn-master{color:var(--amber);border-color:#765934;
   background:radial-gradient(circle at 48% 25%,#3e3228,#242124 74%);box-shadow:0 0 24px #e2a84f29}
-html:not(.mac) .hero[data-state=error] #btn-master{color:var(--red);border-color:var(--red-line)}
-html:not(.mac) .hero[data-state=pending] #btn-master{color:#b4afff;border-color:#6861b2;
+.hero[data-state=error] #btn-master{color:var(--red);border-color:var(--red-line)}
+.hero[data-state=pending] #btn-master{color:#b4afff;border-color:#6861b2;
   box-shadow:0 0 24px #625bf636,inset 0 1px 0 #ffffff22}
-html:not(.mac) #btn-master::before{content:"";position:absolute;inset:-5px;border:2px solid transparent;
+#btn-master::before{content:"";position:absolute;inset:-5px;border:2px solid transparent;
   border-top-color:#a29dff;border-right-color:#a29dff45;border-radius:50%;opacity:0;pointer-events:none}
-html:not(.mac) .hero[data-state=pending] #btn-master::before{opacity:1;animation:rot .95s linear infinite}
-html:not(.mac) #btn-master[data-power-change]::after{content:"";position:absolute;inset:0;border-radius:50%;
+.hero[data-state=pending] #btn-master::before{opacity:1;animation:rot .95s linear infinite}
+#btn-master[data-power-change]::after{content:"";position:absolute;inset:0;border-radius:50%;
   border:1px solid #a7f2c4;opacity:0;pointer-events:none}
-html:not(.mac) #btn-master[data-power-change=on]::after{animation:power-expand .62s var(--ease)}
-html:not(.mac) #btn-master[data-power-change=off]::after{animation:power-contract .44s var(--ease)}
+#btn-master[data-power-change=on]::after{animation:power-expand .62s var(--ease)}
+#btn-master[data-power-change=off]::after{animation:power-contract .44s var(--ease)}
 @keyframes power-expand{from{transform:scale(1);opacity:.8}to{transform:scale(1.38);opacity:0}}
 @keyframes power-contract{from{transform:scale(1.25);opacity:.56}to{transform:scale(.94);opacity:0}}
-html:not(.mac) #scr-main .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
-html:not(.mac) #scr-main .rowc{min-height:56px;padding:6px 9px;gap:8px}
-html:not(.mac) #scr-main .chip{width:30px;height:30px;border-radius:8px}
-html:not(.mac) #card-t > .chip .ico{width:16px;height:16px;transform:translate(-.6px,.6px)}
-html:not(.mac) #card-t:hover > .chip .ico{transform:translate(-.6px,.6px) scale(1.06)}
-html:not(.mac) #scr-main .ctl{gap:2px;flex-shrink:0}
-html:not(.mac) #scr-main .ib.gear{opacity:1}
-html:not(.mac) #scr-main .sw{display:none}
-html:not(.mac) #scr-main .rowc .txt{display:flex;flex-direction:column;justify-content:center;gap:2px}
-html:not(.mac) #scr-main .sub{min-width:0;margin-top:0;gap:6px;line-height:14px}
-html:not(.mac) #scr-main .sub .dot{flex:none}
-html:not(.mac) #scr-main .sub .dot[data-s=error]{background:var(--red)}
-html:not(.mac) #scr-main .sub .cferr{font:inherit}
-html:not(.mac) #scr-main .sub .cferr b{margin:0}
-html:not(.mac) #scr-main .sub :is(em,.cferr span),html:not(.mac) #scr-main .sub .cferr::before{display:none}
+#scr-main .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
+#scr-main .rowc{min-height:56px;padding:6px 9px;gap:8px}
+#scr-main .chip{width:30px;height:30px;border-radius:8px}
+#card-t > .chip .ico{width:16px;height:16px;transform:translate(-.6px,.6px)}
+#card-t:hover > .chip .ico{transform:translate(-.6px,.6px) scale(1.06)}
+#scr-main .ctl{gap:2px;flex-shrink:0}
+#scr-main .ib.gear{opacity:1}
+#scr-main .sw{display:none}
+#scr-main .rowc .txt{display:flex;flex-direction:column;justify-content:center;gap:2px}
+#scr-main .sub{min-width:0;margin-top:0;gap:6px;line-height:14px}
+#scr-main .sub .dot{flex:none}
+#scr-main .sub .dot[data-s=error]{background:var(--red)}
+#scr-main .sub .cferr{font:inherit}
+#scr-main .sub .cferr b{margin:0}
+#scr-main .sub :is(em,.cferr span),#scr-main .sub .cferr::before{display:none}
 
-html:not(.mac) #scr-main .bottom-panel{display:flex;flex-direction:column;gap:8px;flex:none;margin-top:auto}
+#scr-main .bottom-panel{display:flex;flex-direction:column;gap:8px;flex:none;margin-top:auto}
 .mac #scr-main .bottom-panel{display:contents}
 .mac #more{margin-top:auto}
-html:not(.mac) #more{display:none}
+#more{display:none}
 .main-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;position:relative;
   border:1px solid var(--border);border-radius:14px;background:var(--card)}
 .main-nav button{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;
@@ -365,6 +364,12 @@ html:not(.mac) #more{display:none}
 
 /* результат */
 .rp{position:absolute;inset:0;display:flex;flex-direction:column;transition:transform .45s var(--ease),opacity .3s}
+/* Only the result content scrolls on macOS, with actions pinned below it. */
+.result-scroll{display:contents}
+.rp.main.stg .result-scroll>*{animation:rise .42s var(--ease) both;animation-delay:calc(var(--i,0)*50ms)}
+.mac .rp.main .result-scroll{display:block;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 6px 6px 0}
+.mac .rp.main .result-scroll:focus-visible{outline:2px solid var(--indigo);outline-offset:-2px;border-radius:10px}
+.mac .rp.main .result-actions{flex:none;margin-top:8px;padding:8px 0 2px;border-top:1px solid var(--border);animation:none}
 .rp.list{transform:translateX(40px);opacity:0;pointer-events:none}
 #ph-done.showlist .rp.main{transform:translateX(-40px);opacity:0;pointer-events:none}
 #ph-done.showlist .rp.list{transform:none;opacity:1;pointer-events:auto}
@@ -602,6 +607,7 @@ select.inp option{background:var(--card)}
 .dirty i{width:6px;height:6px;border-radius:50%;background:var(--amber);animation:blink 1.4s ease-in-out infinite}
 
 .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);position:relative;flex:none;transition:background .3s}
+.dot[data-s=waiting]{background:var(--amber)}
 .dot[data-s=on]{background:var(--green)}
 .dot[data-s=on]::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--green);animation:ping 2.2s ease-out infinite}
 .dot[data-s=pending]{background:var(--indigo);animation:blink .9s ease-in-out infinite}
@@ -734,7 +740,7 @@ select.inp option{background:var(--card)}
 
       </div>
 
-      <nav class="main-nav windows-only" aria-label="Разделы Zapretify">
+      <nav class="main-nav" aria-label="Разделы Zapretify">
         <button id="nav-strategies"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Стратегии</button>
         <button id="nav-lists"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>Списки</button>
         <button id="nav-diagnostics"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Диагностика<span id="nav-d-badge" class="nbadge" hidden></span></button>
@@ -790,7 +796,7 @@ select.inp option{background:var(--card)}
             <div class="pblk"><label>Как проверять</label>
               <div class="seg2" id="seg-mt"><button data-v="all">Полный</button><button data-v="dpi">Только DPI</button><button data-v="https">Только HTTPS</button></div>
               <div class="hint" id="hint-mt"></div></div>
-            <div class="pblk windows-only" id="video-sample-field"><label for="video-sample">Ссылка на видеопоток YouTube (необязательно)</label>
+            <div class="pblk" id="video-sample-field"><label for="video-sample">Ссылка на видеопоток YouTube (необязательно)</label>
               <input class="inp" id="video-sample" type="password" maxlength="8192" autocomplete="off" spellcheck="false" placeholder="HTTPS-ссылка на /videoplayback">
               <div class="hint">Для замера скорости, если YouTube не выдал тестовый поток автоматически.</div>
             </div>
@@ -817,14 +823,16 @@ select.inp option{background:var(--card)}
         <!-- 3. результат -->
         <section class="phase" data-p="done" id="ph-done" data-tone="ok">
           <div class="rp main stg">
-            <div style="--i:0"><h2 id="d-title"></h2><p class="lead" id="d-lead"></p></div>
-            <div class="win" id="win" style="--i:1">
-              <div class="win-h"><svg class="ico"><use href="#i-star"/></svg><b id="w-name"></b><span class="win-m" id="w-m"></span></div>
-              <div class="cats" id="w-cats"></div><div class="hint" id="w-video" hidden></div>
-              <div class="fails" id="w-fails"></div>
-              <div class="cmp" id="w-cmp"></div>
+            <div class="result-scroll" role="region" aria-label="Итог подбора">
+              <div style="--i:0"><h2 id="d-title"></h2><p class="lead" id="d-lead"></p></div>
+              <div class="win" id="win" style="--i:1">
+                <div class="win-h"><svg class="ico"><use href="#i-star"/></svg><b id="w-name"></b><span class="win-m" id="w-m"></span></div>
+                <div class="cats" id="w-cats"></div><div class="hint" id="w-video" hidden></div>
+                <div class="fails" id="w-fails"></div>
+                <div class="cmp" id="w-cmp"></div>
+              </div>
             </div>
-            <div class="acts" style="--i:2">
+            <div class="acts result-actions" style="--i:2">
               <button class="btn btn-primary btn-lg" id="d-apply"><svg class="ico"><use href="#i-check"/></svg><span>Применить стратегию</span></button>
               <button class="btn btn-primary btn-lg" id="d-diag" hidden><svg class="ico"><use href="#i-activity"/></svg>Диагностика</button>
               <button class="btn btn-ghost btn-lg" id="d-all"><span id="d-all-l">Все результаты</span><span class="cnt" id="d-cnt"></span><svg class="ico"><use href="#i-chev"/></svg></button>
@@ -1058,11 +1066,13 @@ let svcBusy = false;
 // macOS: без службы (или со службой от другой версии приложения) обход не запустится.
 const needSvc = () => MAC() && SVC && (!SVC.ok || SVC.outdated);
 // На Windows остаются тексты про службы Windows, winws.exe, WinDivert и UAC; на macOS — свои.
+const zapretRequested = () => S.z === 'on' || S.z === 'waiting';
 const MAC = () => PLATFORM === 'darwin';
 const pf = (win, mac) => MAC() ? mac : win;
 function applyPlatform() {
   document.documentElement.classList.toggle('mac', MAC());
   if (!MAC()) return;
+  $('.result-scroll').tabIndex = 0;
   document.querySelectorAll('[data-win]').forEach(el => el.hidden = true);
   document.querySelectorAll('[data-mac-only]').forEach(el => el.hidden = false);
   // Текст заменяется в последнем текстовом узле, чтобы не потерять иконку внутри элемента.
@@ -1097,13 +1107,13 @@ function render() {
     partial: ['Часть служб включена', S.z === 'on' ? 'Работает только Zapret — Telegram-прокси выключен' : 'Работает только Telegram-прокси — Zapret выключен'],
     off: ['Все службы выключены', 'Запустите обход блокировок и прокси в один клик'],
     pending: ['Применяю изменения…', 'Это займёт пару секунд'] }[hs];
-  if (needSvc() && !searching) {
+  if (needSvc() && !searching && selectedServices().includes('z')) {
     setAttr($('#hero'), 'data-state', svcBusy ? 'pending' : 'partial');
     copy[0] = svcBusy ? 'Устанавливаю службу…' : SVC.outdated ? 'Обновите службу Zapretify' : SVC.installed ? 'Служба Zapretify не отвечает' : 'Нужна служба Zapretify';
     copy[1] = svcBusy ? 'Подтвердите установку паролем администратора' : SVC.outdated ? 'Она от другой версии приложения (' + (SVC.version || '?') + '). Обновление займёт пару секунд'
       : 'Она включает обход блокировок. macOS один раз спросит пароль администратора';
   }
-  if (!MAC() && !searching && !pend) {
+  if (!searching && !pend && !(needSvc() && selectedServices().includes('z'))) {
     const choices = selectedServices();
     const effective = choices.filter(k => S[k] === 'on').length;
     const complete = choices.length > 0 && effective === choices.length && !TGCF;
@@ -1112,14 +1122,19 @@ function render() {
     copy[0] = ({ on: 'Обход включён', partial: 'Работает частично', off: 'Обход выключен', error: 'Ошибка запуска' })[state];
     copy[1] = protectionError || (choices.length ? '' : 'Выберите компоненты в настройках запуска');
   }
+  if (S.z === 'waiting' && !pend && !searching) {
+    setAttr($('#hero'), 'data-state', 'partial');
+    copy[0] = 'Ожидание сети';
+    copy[1] = 'Zapret возобновится после подключения';
+  }
   setText($('#hero-title'), copy[0]);
   const heroDesc = $('#hero-desc');
   setText(heroDesc, copy[1]);
   heroDesc.hidden = !copy[1];
-  const mb = $('#btn-master'), anyOn = S.z === 'on' || S.t === 'on';
+  const mb = $('#btn-master'), anyOn = zapretRequested() || S.t === 'on';
   mb.classList.toggle('btn-danger', anyOn && !pend && !searching); mb.classList.toggle('btn-primary', !anyOn || pend || searching);
   mb.classList.toggle('is-pending', pend && !searching); mb.disabled = searching || protectionBusy;
-  if (!MAC()) {
+  {
     if (pend || searching) {
       mb.removeAttribute('data-power-change');
     } else {
@@ -1129,30 +1144,26 @@ function render() {
   }
   setAttr(mb, 'aria-pressed', anyOn);
   setText($('#master-lbl'), searching ? (BENCH.mode === 'one' ? 'Проверка…' : 'Подбор…') : pend ? 'Применяю…' : anyOn ? (MAC() ? 'Остановить всё' : 'Выключить') : (MAC() ? 'Включить всё' : 'Включить'));
-  if (needSvc() && !searching) {
+  if (needSvc() && !searching && selectedServices().includes('z')) {
     setText($('#master-lbl'), svcBusy ? 'Установка…' : SVC.outdated ? 'Обновить службу' : SVC.installed ? 'Переустановить' : 'Установить службу');
     mb.classList.remove('btn-danger'); mb.classList.add('btn-primary'); mb.classList.toggle('is-pending', svcBusy);
   }
-  if (!MAC()) setAttr(mb, 'title', $('#master-lbl').textContent);
+  setAttr(mb, 'title', $('#master-lbl').textContent);
   for (const k of ['z', 't']) {
     const st = S[k], card = $('#card-' + k), sw = $('#sw-' + k), sub = $('.sub', card), em = $('em', sub);
     const cfError = k === 't' && st === 'on' && TGCF;
     const label = $('.st', sub);
     setAttr(card, 'data-state', st === 'pending' ? 'on' : st);
-    setAttr($('.dot', sub), 'data-s', cfError && !MAC() ? 'error' : st === 'search' ? 'pending' : st);
-    label.hidden = cfError && !MAC();
-    setText(label, st === 'search' ? (BENCH.mode === 'one' ? 'Проверка стратегии…' : 'Подбор · ' + BENCH.tested + ' из ' + BENCH.total) : st === 'pending' ? (T[k] === 'on' ? 'Запуск…' : 'Остановка…') : st === 'on' ? 'Работает' : 'Выключен');
-    em.hidden = !MAC() || st !== 'on' || cfError;
+    setAttr($('.dot', sub), 'data-s', cfError ? 'error' : st === 'search' ? 'pending' : st);
+    label.hidden = cfError;
+    setText(label, st === 'search' ? (BENCH.mode === 'one' ? 'Проверка стратегии…' : 'Подбор · ' + BENCH.tested + ' из ' + BENCH.total) : st === 'pending' ? (T[k] === 'on' ? 'Запуск…' : 'Остановка…') : st === 'on' ? 'Работает' : st === 'waiting' ? 'Ожидание сети' : 'Выключен');
+    em.hidden = true;
     if (k === 't') $('#t-err').hidden = !cfError;
-    if (MAC()) {
-      if (k === 'z') setText(em, nm(activeStrategy || appConfig?.zapret.strategy));
-      else if (appConfig) setText(em, (appConfig.tg_proxy.host || '127.0.0.1') + ':' + appConfig.tg_proxy.port);
-    }
     setAttr(sw, 'aria-checked', st === 'pending' ? T[k] === 'on' : st === 'on'); sw.classList.toggle('is-pending', st === 'pending'); sw.disabled = st === 'search';
   }
   $('#mini b').style.width = (BENCH.total ? BENCH.tested / BENCH.total * 100 : 0) + '%';
   $('#t-open').disabled = $('#t-copy').disabled = S.t !== 'on';
-  $('.qa', $('#card-t')).hidden = !MAC() && S.t !== 'on';
+  $('.qa', $('#card-t')).hidden = S.t !== 'on';
 
 }
 
@@ -1165,7 +1176,7 @@ async function pollStatus() {
   VPNS = d.vpn || []; $('#vpn-badge').hidden = !VPNS.length; SVC = d.service || null;
   const b = d.benchmark || {};
   BENCH.running = !!b.running; BENCH.mode = b.mode || ''; BENCH.tested = b.tested || 0; BENCH.total = b.total || 0;
-  if (S.z !== 'pending') S.z = BENCH.running ? 'search' : d.zapret.is_running ? 'on' : 'off';
+  if (S.z !== 'pending') S.z = BENCH.running ? 'search' : SVC?.waiting_for_network ? 'waiting' : d.zapret.is_running ? 'on' : 'off';
   if (S.t !== 'pending') S.t = d.tg_proxy ? 'on' : 'off';
   tgConnections = d.tg_connections_active || 0;
   if (D?.k === 't') setText($('#dlg-sub'), dlgSub());
@@ -1208,8 +1219,8 @@ async function installSvc() {
 }
 async function toggle(k) {
   if (S[k] === 'search') { openSearch(); return; }
-  if (k === 'z' && needSvc() && S.z !== 'on') { installSvc(); return; }
-  const target = S[k] === 'on' ? 'off' : 'on';
+  if (k === 'z' && needSvc() && !zapretRequested()) { installSvc(); return; }
+  const target = S[k] === 'on' || S[k] === 'waiting' ? 'off' : 'on';
   if (await apply(k, target)) {
     if (k === 'z' && target === 'on' && VPNS.length) vpnToast(NAMES[k] + ' запущен');
     else toast(NAMES[k] + (target === 'on' ? ' запущен' : ' остановлен'), 'ok');
@@ -1218,28 +1229,19 @@ async function toggle(k) {
 // Обход и VPN могут работать вместе, но так делать не стоит: предупреждаем при каждом запуске Zapret.
 function vpnToast(what) { toast(what + '. Включён VPN — работать вместе можно, но лучше его выключить', 'info', () => openHelp('vpn', { vpn_adapters: VPNS }), 'Подробнее'); }
 async function master() {
-  if (!MAC()) {
-    if (protectionBusy || BENCH.running) return;
-    if (!appConfig) return;
-    const turningOff = S.z === 'on' || S.t === 'on';
-    if (!turningOff && selectedServices().includes('z') && !appConfig.zapret.strategy) {
-      offerStrategySearch();
-      return;
-    }
-    protectionBusy = true; protectionError = ''; render();
-    try { await post('/api/protection?action=' + (turningOff ? 'stop' : 'start')); }
-    catch (e) { protectionError = e.message; toast(e.message, 'err'); }
-    finally { protectionBusy = false; await pollStatus(); render(); }
+  if (protectionBusy || BENCH.running || !appConfig) return;
+  const turningOff = zapretRequested() || S.t === 'on';
+  if (!zapretRequested() && needSvc() && selectedServices().includes('z')) {
+    installSvc(); return;
+  }
+  if (!turningOff && selectedServices().includes('z') && !appConfig.zapret.strategy) {
+    offerStrategySearch();
     return;
   }
-  if (needSvc() && S.z !== 'search') { installSvc(); return; }
-  const turnOff = S.z === 'on' || S.t === 'on', target = turnOff ? 'off' : 'on';
-  if (!turnOff && appConfig && !appConfig.zapret.strategy) { offerStrategySearch(); return; }
-  const res = await Promise.all(['z', 't'].filter(k => S[k] !== target).map(k => apply(k, target)));
-  if (res.length && res.every(Boolean)) {
-    if (!turnOff && S.z === 'on' && VPNS.length) vpnToast('Все службы запущены');
-    else toast(turnOff ? 'Все службы остановлены' : 'Все службы запущены', 'ok');
-  }
+  protectionBusy = true; protectionError = ''; render();
+  try { await post('/api/protection?action=' + (turningOff ? 'stop' : 'start')); }
+  catch (e) { protectionError = e.message; toast(e.message, 'err'); }
+  finally { protectionBusy = false; await pollStatus(); render(); }
 }
 
 /* toast */
@@ -1368,7 +1370,7 @@ async function startSearch() {
   const btn = $('#s-start'); btn.classList.add('is-pending');
   const sample = $('#video-sample');
   const videoSample = sample.value.trim();
-  const options = PLATFORM === 'windows' && SR.cfg.targets !== 'blockcheck' && videoSample ? { video_sample: videoSample } : undefined;
+  const options = (PLATFORM === 'windows' || MAC()) && SR.cfg.targets !== 'blockcheck' && videoSample ? { video_sample: videoSample } : undefined;
   try {
     await post('/api/zapret/benchmark-all?method=' + encodeURIComponent(SR.cfg.method) + '&targets=' + encodeURIComponent(SR.cfg.targets), options);
     sample.value = '';
@@ -1428,6 +1430,7 @@ function youtubeSummary(youtube) {
   return 'Видео YouTube: ' + speed + ' · CDN IPv4: ' + state[youtube.ipv4] + ' · IPv6: ' + state[youtube.ipv6] + ' · QUIC (' + quicTarget + '): ' + state[youtube.quic];
 }
 function renderResult() {
+  $('.result-scroll').scrollTop = 0;
   if (SR.mode === 'one') return renderOne();
   $('#d-all-l').textContent = 'Все результаты'; $('#d-redo-l').textContent = 'Новая проверка'; $('#win').classList.remove('one');
   const sorted = sortS(SR.scores), best = SR.best, tone = SR.tone, n = SR.scores.length;
@@ -1471,6 +1474,7 @@ function renderResult() {
 }
 const DPIL = { pass: 'DPI Pass', blocked_rst: 'ТСПУ · RST', blocked_timeout: 'ТСПУ · Drop', blocked_redirect: 'Редирект РКН', skipped: '—', error: 'ошибка' };
 function renderOne() {
+  $('.result-scroll').scrollTop = 0;
   const s = SR.one, tone = SR.tone, ph = $('#ph-done');
   $('#win .win-h svg').style.display = '';
   $('#w-video').hidden = true;
@@ -1658,16 +1662,16 @@ const SCHEMA = {
     fields: [{ k: 'autostart_app', type: 'switch', label: 'Открывать Zapretify при входе в Windows', hint: 'Через планировщик задач, без запроса UAC',
         mac: { label: 'Открывать Zapretify при входе в систему', hint: 'Через объекты входа macOS (LaunchAgent)' } },
       { k: 'start_minimized', type: 'switch', label: 'Запускать свёрнутым в трей', hint: 'Приложение запускает выбранные компоненты без окна. Открыть окно можно из трея',
-        mac: { label: 'Запускать без окна', hint: 'При автозапуске остаётся только значок в строке меню; окно открывается из него' } },
+        mac: { label: 'Запускать без окна', hint: 'Выбранные компоненты запускаются без окна. Окно открывается из строки меню' } },
       { k: 'auto_update_assets', type: 'switch', label: 'Обновлять базы Flowseal при запуске', hint: 'Стратегии, списки и IP-лист; ваши списки не меняются' },
-      { k: 'launch_zapret', adv: 1, win: 1, type: 'switch', label: 'Zapret' },
-      { k: 'launch_telegram', adv: 1, win: 1, type: 'switch', label: 'Telegram-прокси' }] },
+      { k: 'launch_zapret', adv: 1, type: 'switch', label: 'Zapret' },
+      { k: 'launch_telegram', adv: 1, type: 'switch', label: 'Telegram-прокси' }] },
 };
 let D = null;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function dlgSub() {
   if (!D) return '';
-  if (D.k === 'z') return 'Режим: ' + (MAC() ? 'служба Zapretify' : svcInstalled() ? 'системная служба Windows' : 'обычный запуск') + ' · ' + (S.z === 'on' ? 'работает' : S.z === 'search' ? 'идёт проверка' : 'остановлен');
+  if (D.k === 'z') return 'Режим: ' + (MAC() ? 'служба Zapretify' : svcInstalled() ? 'системная служба Windows' : 'обычный запуск') + ' · ' + (S.z === 'on' ? 'работает' : S.z === 'search' ? 'идёт проверка' : S.z === 'waiting' ? 'ожидание сети' : 'остановлен');
   if (D.k === 't') return 'Активные подключения: ' + tgConnections;
   return 'Zapretify v' + VERSION;
 }
@@ -2107,7 +2111,8 @@ const dgItems = () => { const d = DG.d || {}; if (MAC()) return dgItemsMac(d); r
 function dgItemsMac(d) {
   const es = d.engine_service, ok = es === '' || es === undefined && !DG.loaded, n = (d.foreign_winws || []).length;
   return [
-    { t: 'Служба Zapretify', v: ok ? 'Установлена и работает' : 'Не отвечает — обход не запустится', s: ok ? 'ok' : 'bad', h: ok ? null : 'svc' },
+    { t: 'Служба Zapretify', v: !ok ? 'Не отвечает — обход не запустится' : SVC?.outdated ? 'Нужно обновить службу' : 'Служба отвечает', s: !ok ? 'bad' : SVC?.outdated ? 'warn' : 'ok', h: !ok || SVC?.outdated ? 'svc' : null },
+    { t: 'Движок обхода', v: S.z === 'waiting' ? 'Ожидание сети' : S.z === 'on' ? 'Запущен' : SVC?.last_exit ? 'Остановлен: ' + esc(SVC.last_exit) : 'Остановлен', s: S.z === 'waiting' || SVC?.last_exit ? 'warn' : S.z === 'on' ? 'ok' : 'info' },
     { t: 'Другой обходчик', v: n ? 'Запущен ZapretMac или другой utunws' : 'Не обнаружен', s: n ? 'bad' : 'ok', h: n ? 'winws' : null },
     dgVPN(d), dgDNS(d), dgDoH(d)];
 }

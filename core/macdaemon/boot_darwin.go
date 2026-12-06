@@ -47,7 +47,7 @@ func (s *Server) bootStart() {
 			continue // no network yet
 		}
 		s.mu.Lock()
-		if s.proc != nil || !s.state.Boot {
+		if s.proc != nil || s.bootCancelled || !s.state.Boot {
 			s.mu.Unlock()
 			return // already started by the app, or switched off meanwhile
 		}

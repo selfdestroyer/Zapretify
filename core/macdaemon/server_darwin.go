@@ -25,14 +25,16 @@ type Server struct {
 	RootDir  string // RootDir in production
 	Version  string
 
-	mu       sync.Mutex // serialises commands and engine state
-	proc     *engineProc
-	tcpPorts []string // ports of the running strategy, reused on a network change
-	udpPorts []string
-	lastExit string
-	note     string // warning about the current state (a VPN carries part of the traffic)
-	state    bootState
-	log      *ringLog
+	mu            sync.Mutex // serialises commands and engine state
+	proc          *engineProc
+	recovery      *networkRecovery
+	bootCancelled bool
+	tcpPorts      []string // ports of the running strategy, reused on a network change
+	udpPorts      []string
+	lastExit      string
+	note          string // warning about the current state (a VPN carries part of the traffic)
+	state         bootState
+	log           *ringLog
 }
 
 // Serve accepts connections until the listener is closed.
@@ -83,6 +85,8 @@ func (s *Server) Startup() {
 func (s *Server) Shutdown() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.bootCancelled = true
+	s.cancelRecovery()
 	s.stopEngine()
 }
 
@@ -124,6 +128,8 @@ func (s *Server) handle(conn net.Conn) {
 		var home string
 		var dataUID int
 		if home, dataUID, err = userHome(uid, s.OwnerUID); err == nil {
+			s.bootCancelled = true
+			s.cancelRecovery()
 			s.stopEngine()
 			s.logf("запуск стратегии %q", req.Strategy)
 			if err = s.startEngine(req.Strategy, home, dataUID); err != nil {
@@ -134,6 +140,8 @@ func (s *Server) handle(conn net.Conn) {
 			}
 		}
 	case CmdStop:
+		s.bootCancelled = true
+		s.cancelRecovery()
 		s.stopEngine()
 	case CmdBoot:
 		if req.Boot != nil {
@@ -155,8 +163,12 @@ func (s *Server) fillStatus(r *Response) {
 		r.Running = true
 		r.Strategy = s.proc.strategy
 		r.PID = s.proc.cmd.Process.Pid
-		r.Iface = s.proc.iface
+		r.Iface = s.proc.route.iface
 		r.IPv6 = s.proc.ipv6
+	}
+	if s.recovery != nil {
+		r.WaitingForNetwork = true
+		r.Strategy = s.recovery.strategy
 	}
 	r.LastExit = s.lastExit
 	r.Note = s.note
