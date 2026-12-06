@@ -36,7 +36,7 @@ func LastBenchmarkFromStatus(st AutoBenchmarkStatus, at time.Time) LastBenchmark
 		Stopped:     st.Stopped,
 		FinishedAt:  at,
 	}
-	if len(st.Leaderboard) > 0 {
+	if len(st.Leaderboard) > 0 && st.BestStrategyID != "" && st.Leaderboard[0].StrategyID == st.BestStrategyID {
 		best := st.Leaderboard[0]
 		lb.StrategyID = best.StrategyID
 		lb.StrategyName = best.StrategyName
@@ -78,7 +78,7 @@ func LoadLastBenchmark(appDir string) (*LastBenchmark, error) {
 	if err := json.Unmarshal(data, &lb); err != nil {
 		return nil, err
 	}
-	if lb.StrategyID == "" {
+	if lb.StrategyID == "" || !benchmarkCanRecommend(lb.SuccessCount, lb.TotalCount) {
 		return nil, nil
 	}
 	return &lb, nil
