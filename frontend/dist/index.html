@@ -89,7 +89,6 @@ button,input,select{font-family:inherit;color:inherit}
 #btn-master:active{transform:scale(.94)}
 #btn-master .power-icon{width:43%;height:43%;stroke-width:1.75}
 #btn-master :is(.spin,#master-lbl){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.mac #btn-master .power-icon{display:none}
 .hero[data-state=on] #btn-master{color:#a7f2c4;border-color:#509c71;
   background:radial-gradient(circle at 48% 25%,#2b503d,#182d2b 74%);
   box-shadow:0 0 0 5px #54b27912,0 0 28px #54b27942,inset 0 1px 0 #a7f2c42b}
@@ -365,6 +364,12 @@ button,input,select{font-family:inherit;color:inherit}
 
 /* результат */
 .rp{position:absolute;inset:0;display:flex;flex-direction:column;transition:transform .45s var(--ease),opacity .3s}
+/* Only the result content scrolls on macOS, with actions pinned below it. */
+.result-scroll{display:contents}
+.rp.main.stg .result-scroll>*{animation:rise .42s var(--ease) both;animation-delay:calc(var(--i,0)*50ms)}
+.mac .rp.main .result-scroll{display:block;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 6px 6px 0}
+.mac .rp.main .result-scroll:focus-visible{outline:2px solid var(--indigo);outline-offset:-2px;border-radius:10px}
+.mac .rp.main .result-actions{flex:none;margin-top:8px;padding:8px 0 2px;border-top:1px solid var(--border);animation:none}
 .rp.list{transform:translateX(40px);opacity:0;pointer-events:none}
 #ph-done.showlist .rp.main{transform:translateX(-40px);opacity:0;pointer-events:none}
 #ph-done.showlist .rp.list{transform:none;opacity:1;pointer-events:auto}
@@ -818,14 +823,16 @@ select.inp option{background:var(--card)}
         <!-- 3. результат -->
         <section class="phase" data-p="done" id="ph-done" data-tone="ok">
           <div class="rp main stg">
-            <div style="--i:0"><h2 id="d-title"></h2><p class="lead" id="d-lead"></p></div>
-            <div class="win" id="win" style="--i:1">
-              <div class="win-h"><svg class="ico"><use href="#i-star"/></svg><b id="w-name"></b><span class="win-m" id="w-m"></span></div>
-              <div class="cats" id="w-cats"></div><div class="hint" id="w-video" hidden></div>
-              <div class="fails" id="w-fails"></div>
-              <div class="cmp" id="w-cmp"></div>
+            <div class="result-scroll" role="region" aria-label="Итог подбора">
+              <div style="--i:0"><h2 id="d-title"></h2><p class="lead" id="d-lead"></p></div>
+              <div class="win" id="win" style="--i:1">
+                <div class="win-h"><svg class="ico"><use href="#i-star"/></svg><b id="w-name"></b><span class="win-m" id="w-m"></span></div>
+                <div class="cats" id="w-cats"></div><div class="hint" id="w-video" hidden></div>
+                <div class="fails" id="w-fails"></div>
+                <div class="cmp" id="w-cmp"></div>
+              </div>
             </div>
-            <div class="acts" style="--i:2">
+            <div class="acts result-actions" style="--i:2">
               <button class="btn btn-primary btn-lg" id="d-apply"><svg class="ico"><use href="#i-check"/></svg><span>Применить стратегию</span></button>
               <button class="btn btn-primary btn-lg" id="d-diag" hidden><svg class="ico"><use href="#i-activity"/></svg>Диагностика</button>
               <button class="btn btn-ghost btn-lg" id="d-all"><span id="d-all-l">Все результаты</span><span class="cnt" id="d-cnt"></span><svg class="ico"><use href="#i-chev"/></svg></button>
@@ -1065,6 +1072,7 @@ const pf = (win, mac) => MAC() ? mac : win;
 function applyPlatform() {
   document.documentElement.classList.toggle('mac', MAC());
   if (!MAC()) return;
+  $('.result-scroll').tabIndex = 0;
   document.querySelectorAll('[data-win]').forEach(el => el.hidden = true);
   document.querySelectorAll('[data-mac-only]').forEach(el => el.hidden = false);
   // Текст заменяется в последнем текстовом узле, чтобы не потерять иконку внутри элемента.
@@ -1422,6 +1430,7 @@ function youtubeSummary(youtube) {
   return 'Видео YouTube: ' + speed + ' · CDN IPv4: ' + state[youtube.ipv4] + ' · IPv6: ' + state[youtube.ipv6] + ' · QUIC (' + quicTarget + '): ' + state[youtube.quic];
 }
 function renderResult() {
+  $('.result-scroll').scrollTop = 0;
   if (SR.mode === 'one') return renderOne();
   $('#d-all-l').textContent = 'Все результаты'; $('#d-redo-l').textContent = 'Новая проверка'; $('#win').classList.remove('one');
   const sorted = sortS(SR.scores), best = SR.best, tone = SR.tone, n = SR.scores.length;
@@ -1459,6 +1468,7 @@ function renderResult() {
 }
 const DPIL = { pass: 'DPI Pass', blocked_rst: 'ТСПУ · RST', blocked_timeout: 'ТСПУ · Drop', blocked_redirect: 'Редирект РКН', skipped: '—', error: 'ошибка' };
 function renderOne() {
+  $('.result-scroll').scrollTop = 0;
   const s = SR.one, tone = SR.tone, ph = $('#ph-done');
   $('#w-video').hidden = true;
   ph.dataset.tone = tone; ph.classList.remove('showlist');
