@@ -2,63 +2,34 @@ package zapret
 
 import "testing"
 
-func TestSummarizeBenchmarkRunsCountsFailuresAndControlRegression(t *testing.T) {
-	pass := TargetResult{Name: "control", Category: "baseline", Success: true, LatencyMs: 100}
-	fail := pass
+func TestBenchmarkScoresOneRunAndDetectsControlRegression(t *testing.T) {
+	control := TargetResult{Name: "control", Category: "baseline", Success: true, LatencyMs: 100}
+	fail := control
 	fail.Success = false
-	runs := [][]TargetResult{{pass}, {fail}, {fail}}
-	got := summarizeBenchmarkRuns(StrategyScore{}, runs, []TargetResult{pass})
-	if got.Runs != 3 || got.Passed || got.SuccessCount != 0 || !got.BreaksControl || got.Reliability != 1.0/3 {
-		t.Fatalf("unexpected result: %+v", got)
+	success := TargetResult{Name: "target", Success: true, LatencyMs: 60}
+
+	score := scoreBenchmarkStrategy(Strategy{ID: "one"}, []TargetResult{fail, success}, []TargetResult{control, success}, false)
+	if score.Runs != 1 || score.Passed || !score.BreaksControl || score.SuccessCount != 1 || score.PassedTargets != 1 ||
+		score.TotalCount != 2 || score.AvgLatencyMs != 60 || !benchmarkCanRecommend(score.SuccessCount, score.TotalCount) {
+		t.Fatalf("unexpected result: %+v", score)
 	}
-	scores := []StrategyScore{got, {StrategyID: "working", Reliability: 1}}
-	sortBenchmarkScores(scores, true)
-	if scores[0].StrategyID != "working" || scores[0].Rank != 1 {
-		t.Fatalf("unexpected ranking: %+v", scores)
+	failedStart := scoreBenchmarkStrategy(Strategy{ID: "failed"}, []TargetResult{control}, nil, true)
+	if failedStart.Runs != 0 || failedStart.SuccessCount != 0 || failedStart.Passed {
+		t.Fatalf("failed start counted as a run: %+v", failedStart)
 	}
 }
 
-func TestBenchmarkRetestsNewLeaderAfterOriginalFinalistsFail(t *testing.T) {
-	scores := make([]StrategyScore, 6)
-	for i := 0; i < 5; i++ {
-		scores[i] = StrategyScore{StrategyID: "finalist", SuccessCount: 9, TotalCount: 15, Runs: 1}
+func TestBenchmarkRanksAvailableTargetsBeforeVideoAndLatency(t *testing.T) {
+	scores := []StrategyScore{
+		{StrategyID: "fast", SuccessCount: 1, TotalCount: 15, AvgLatencyMs: 50, YouTube: &YouTubeMeasurement{Video: VideoMeasurement{State: "ok", Mbps: 12}}},
+		{StrategyID: "more-targets", SuccessCount: 8, TotalCount: 15, AvgLatencyMs: 600, BreaksControl: true},
+		{StrategyID: "same-coverage-control-ok", SuccessCount: 8, TotalCount: 15, AvgLatencyMs: 800},
 	}
-	scores[5] = StrategyScore{StrategyID: "next", SuccessCount: 8, TotalCount: 15, Runs: 1, BreaksControl: true}
-	sortBenchmarkScores(scores, true)
-	first := benchmarkRetestCandidates(scores, true)
-	if len(first) != 5 || first[4] != 4 {
-		t.Fatalf("unexpected first batch: %v", first)
-	}
-
-	for _, i := range first {
-		scores[i].Runs = 3
-		scores[i].SuccessCount = 1
-		scores[i].AvgLatencyMs = 57
-		scores[i].Reliability = 1
-	}
-	sortBenchmarkScores(scores, true)
-	next := benchmarkRetestCandidates(scores, false)
-	if scores[0].StrategyID != "next" || scores[0].Rank != 1 || len(next) != 1 || next[0] != 0 {
-		t.Fatalf("unexpected fallback: best=%+v, retest=%v", scores[0], next)
-	}
-
-	scores[0].Runs = 3
-	sortBenchmarkScores(scores, true)
-	if got := benchmarkRetestCandidates(scores, false); len(got) != 0 {
-		t.Fatalf("confirmed leader should end retests, got %v", got)
+	sortBenchmarkScores(scores)
+	if scores[0].StrategyID != "same-coverage-control-ok" || scores[0].Rank != 1 || scores[1].StrategyID != "more-targets" || scores[2].Rank != 3 {
+		t.Fatalf("unexpected ranking: %+v", scores)
 	}
 	if benchmarkCanRecommend(1, 15) || !benchmarkCanRecommend(8, 15) {
 		t.Fatal("only the useful result should be recommended")
-	}
-}
-
-func TestBenchmarkPrefersConfirmedScoreWhenAvailabilityTies(t *testing.T) {
-	scores := []StrategyScore{
-		{StrategyID: "first-pass", SuccessCount: 8, TotalCount: 15, Runs: 1, Reliability: 0.9},
-		{StrategyID: "confirmed", SuccessCount: 8, TotalCount: 15, Runs: 3, Reliability: 0.6},
-	}
-	sortBenchmarkScores(scores, true)
-	if scores[0].StrategyID != "confirmed" || len(benchmarkRetestCandidates(scores, false)) != 0 {
-		t.Fatalf("unexpected ranking or retest after tie: %+v", scores)
 	}
 }
