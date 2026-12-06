@@ -839,7 +839,7 @@ select.inp option{background:var(--card)}
 
         <!-- 4. ошибка -->
         <section class="phase stg" data-p="error">
-          <h2 style="--i:0" data-mac="Не удалось запустить движок обхода">Не удалось запустить winws.exe</h2>
+          <h2 style="--i:0">Ошибка проверки Zapret</h2>
           <p class="lead" id="err-lead" style="--i:1"></p>
           <div class="checks" style="--i:2">
             <div class="chk" data-mac="Служба Zapretify установлена и отвечает"><svg class="ico"><use href="#i-shield"/></svg>Приложение запущено от имени администратора</div>
@@ -1395,7 +1395,7 @@ async function pollSearch() {
   await loadLast();
   setPhase(); renderLast(); syncMode();
   if (SR.phase === 'done') renderResult();
-  if (cur() !== 'search' && SR.phase !== 'idle') toast(SR.phase === 'error' ? pf('Подбор прервался: winws не запускается', 'Подбор прервался: движок не запускается') : 'Подбор завершён · ' + SR.best.name + ' · ' + SR.best.ok + ' из ' + SR.best.total, SR.phase === 'error' ? 'err' : 'ok', openSearch, 'Открыть');
+  if (cur() !== 'search' && SR.phase !== 'idle') toast(SR.phase === 'error' ? 'Подбор прервался' : 'Подбор завершён · ' + SR.best.name + ' · ' + SR.best.ok + ' из ' + SR.best.total, SR.phase === 'error' ? 'err' : 'ok', openSearch, 'Открыть');
   pollStatus();
 }
 function computeResult() {
@@ -1513,7 +1513,7 @@ async function pollOne() {
   let st; try { st = await api('/api/zapret/benchmark/status'); } catch (_) { return; }
   if (!st.done) return;
   clearInterval(SR.timer); SR.timer = null;
-  if (st.error || !st.result) { SR.err = 'Стратегия не запустилась: ' + (st.error || 'нет результата') + '. Zapret возвращён в прежнее состояние.'; SR.phase = 'error'; }
+  if (st.error || !st.result) { SR.err = 'Проверка прервалась: ' + (st.error || 'нет результата'); SR.phase = 'error'; }
   else {
     const r = st.result, sc = toScore({ strategy_id: r.strategy_id, strategy_name: r.strategy_name, success_count: r.success_count, total_count: r.total_count, avg_latency_ms: r.avg_latency_ms, passed: r.is_working, results: r.results });
     sc.res.forEach((x, i) => { const el = $('#tg-' + i); if (!el) return; el.dataset.s = x.ok ? 'ok' : 'bad'; $('use', el).setAttribute('href', x.ok ? '#i-check' : '#i-x'); $('.tm', el).textContent = x.ok ? x.ms + ' мс' : ''; });

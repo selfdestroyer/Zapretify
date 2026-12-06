@@ -492,6 +492,9 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 	sb.WriteString(fmt.Sprintf("Метод проверки:        %s\n", formatMethod(st.Method)))
 	sb.WriteString(fmt.Sprintf("Тестовые адреса:       %s\n", formatTargetGroup(st.TargetGroup)))
 	sb.WriteString("\n")
+	if st.Error != "" {
+		sb.WriteString("ПОДБОР ПРЕРВАН: " + st.Error + "\n\n")
+	}
 	if len(st.Baseline) > 0 {
 		sb.WriteString("БЕЗ ОБХОДА:\n")
 		for _, target := range st.Baseline {
@@ -594,6 +597,16 @@ func SaveAutoBenchmarkReport(filePath string, st AutoBenchmarkStatus) error {
 	return os.WriteFile(filePath, []byte(sb.String()), 0644)
 }
 
+// CheckBenchmarkEngine verifies that the process runner still owns the expected strategy.
+func CheckBenchmarkEngine(runner Engine, strategyID string) error {
+	if runner.IsRunning() && runner.GetActiveStrategy() == strategyID {
+		return nil
+	}
+	return fmt.Errorf("движок стратегии %q не активен или завершился во время замера", strategyID)
+}
+
+const benchmarkEngineSwitchPause = 500 * time.Millisecond
+
 // StartAutoBenchmark tests every strategy one after another in the background.
 // The application passes the strategies allowed by the selected engine mode.
 // onFinish runs after testing ends and its last engine process has stopped.
@@ -619,9 +632,8 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 
 	logger.Log("[AutoBenchmark] Подготовка к автоматическому тестированию стратегий (метод: %s, цели: %s)...", method, targetGroup)
 
-	// Обязательно останавливаем активный zapret перед авто-бенчмарком
-	_ = runner.Stop()
-	if err := StopService(binDir); err != nil {
+	// The baseline and subsequent tests require both engines to be stopped.
+	if err := errors.Join(runner.Stop(), StopService(binDir)); err != nil {
 		autoBenchMu.Unlock()
 		return err
 	}
@@ -652,10 +664,11 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 			autoBenchMu.RLock()
 			currentStatus := autoBenchStatus
 			autoBenchMu.RUnlock()
-			_ = runner.Stop()
-			_ = StopService(binDir)
+			if err := errors.Join(runner.Stop(), StopService(binDir)); err != nil {
+				logger.Log("[AutoBenchmark] Ошибка остановки движка после подбора: %v", err)
+			}
 
-			if appDir != "" && len(currentStatus.Leaderboard) > 0 {
+			if appDir != "" && (len(currentStatus.Leaderboard) > 0 || currentStatus.Error != "") {
 				reportPath := filepath.Join(appDir, "test_results.txt")
 				if err := SaveAutoBenchmarkReport(reportPath, currentStatus); err != nil {
 					logger.Log("[AutoBenchmark] Ошибка записи итогового отчета в %s: %v", reportPath, err)
@@ -685,6 +698,7 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 		stopped := false
 
 		var scores []StrategyScore
+		var previousStrategy Strategy
 		testTargets := GetTargetsByGroup(targetGroup)
 		advanced := runtime.GOOS == "windows"
 		hasControl := false
@@ -745,6 +759,16 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 			default:
 			}
 
+			if advanced && previousStrategy.ID != "" && previousStrategy.UsesZapret2() != strat.UsesZapret2() {
+				logger.Log("[AutoBenchmark] Смена ядра: %s → %s. Пауза %s после остановки предыдущего процесса.",
+					previousStrategy.ID, strat.ID, benchmarkEngineSwitchPause)
+				select {
+				case <-ctx.Done():
+					break strategyLoop
+				case <-time.After(benchmarkEngineSwitchPause):
+				}
+			}
+
 			logger.Log("[AutoBenchmark] [%d/%d] Проверка: %s...", i+1, len(strategies), strat.Name)
 
 			autoBenchMu.Lock()
@@ -753,43 +777,51 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 			autoBenchStatus.CurrentStrategy = strat.Name
 			autoBenchMu.Unlock()
 
-			// Запускаем проверяемую стратегию. Если winws не стартовал, результат теста был бы
-			// измерен БЕЗ обхода блокировок и ввёл бы в заблуждение, поэтому такая стратегия
-			// получает 0 и в журнал пишется причина.
 			var targets []TargetResult
 			var youtube *YouTubeMeasurement
-			startFailed := false
-			if startErr := runner.Start(strat.ID, binDir, listsDir, gameFilterMode, gameTCP, gameUDP); startErr != nil {
+			runErr := runner.Start(strat.ID, binDir, listsDir, gameFilterMode, gameTCP, gameUDP)
+			if runErr != nil {
 				consecutiveStartFailures++
-				startFailed = true
-				logger.Log("[AutoBenchmark] Не удалось запустить стратегию %s: %v", strat.Name, startErr)
-				// Три неудачных запуска подряд в самом начале означают, что winws не работает вообще
-				// (нет прав, файлов или конфликт WinDivert): дальше проверять бессмысленно.
 				if consecutiveStartFailures >= 3 && !anyStarted {
 					autoBenchMu.Lock()
-					autoBenchStatus.Error = fmt.Sprintf("winws.exe не запускается (3 попытки подряд): %v. Проверьте права администратора, наличие файлов в bin/ и конфликт с другими программами на WinDivert (GoodbyeDPI и др.).", startErr)
+					autoBenchStatus.Error = fmt.Sprintf("движок Zapret не запустился в трёх попытках: %v", runErr)
 					autoBenchMu.Unlock()
 					return
-				}
-				for _, t := range testTargets {
-					targets = append(targets, TargetResult{Name: t.Name, URL: t.URL, Host: t.Host, Category: t.Category, Success: false, LatencyMs: -1, DPIStatus: "error", DPIMessage: "winws не запустился: " + startErr.Error()})
 				}
 			} else {
 				consecutiveStartFailures = 0
 				anyStarted = true
-				var videoResult <-chan YouTubeMeasurement
-				if advanced && video != nil {
-					videoResult = measureVideo()
+				previousStrategy = strat
+				runErr = CheckBenchmarkEngine(runner, strat.ID)
+				if runErr == nil {
+					var videoResult <-chan YouTubeMeasurement
+					if advanced && video != nil {
+						videoResult = measureVideo()
+					}
+					targets = measure()
+					if videoResult != nil {
+						result := <-videoResult
+						youtube = &result
+					}
+					runErr = CheckBenchmarkEngine(runner, strat.ID)
 				}
-				targets = measure()
-				if videoResult != nil {
-					result := <-videoResult
-					youtube = &result
+				if stopErr := runner.Stop(); stopErr != nil {
+					logger.Log("[AutoBenchmark] Не удалось остановить движок после %s: %v", strat.Name, stopErr)
+					autoBenchMu.Lock()
+					autoBenchStatus.Error = fmt.Sprintf("не удалось остановить движок после %s: %v", strat.Name, stopErr)
+					autoBenchMu.Unlock()
+					break strategyLoop
 				}
-				_ = runner.Stop()
+			}
+			if runErr != nil {
+				logger.Log("[AutoBenchmark] Недействительный замер %s: %v", strat.Name, runErr)
+				targets, youtube = nil, nil
+				for _, t := range testTargets {
+					targets = append(targets, TargetResult{Name: t.Name, URL: t.URL, Host: t.Host, Category: t.Category, LatencyMs: -1, DPIStatus: "error", DPIMessage: runErr.Error()})
+				}
 			}
 
-			score := scoreBenchmarkStrategy(strat, targets, baseline, startFailed)
+			score := scoreBenchmarkStrategy(strat, targets, baseline, runErr != nil)
 			score.YouTube = youtube
 			logger.Log("[AutoBenchmark] Результат %s: %d/%d целей доступно, пинг %.1f ms", strat.Name, score.SuccessCount, score.TotalCount, score.AvgLatencyMs)
 			scores = append(scores, score)
@@ -814,7 +846,7 @@ func StartAutoBenchmark(runner Engine, strategies []Strategy, binDir, listsDir, 
 		autoBenchStatus.Leaderboard = scores
 		autoBenchStatus.Results = scores
 		autoBenchStatus.Stopped = stopped
-		if len(scores) > 0 && !scores[0].StartFailed && benchmarkCanRecommend(scores[0].SuccessCount, scores[0].TotalCount) {
+		if autoBenchStatus.Error == "" && len(scores) > 0 && !scores[0].StartFailed && benchmarkCanRecommend(scores[0].SuccessCount, scores[0].TotalCount) {
 			autoBenchStatus.BestStrategyID = scores[0].StrategyID
 			autoBenchStatus.BestStrategyName = scores[0].StrategyName
 			logger.Log("[AutoBenchmark] 🏆 Лучшая стратегия: %s (%s)", scores[0].StrategyName, scores[0].StrategyID)
