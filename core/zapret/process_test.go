@@ -147,3 +147,37 @@ func TestRunnerExplainsForeignWinws(t *testing.T) {
 		t.Fatalf("error must explain the conflict and the way out, got: %v", err)
 	}
 }
+
+func TestRunnerRetainsProcessUntilStopIsConfirmed(t *testing.T) {
+	r, bin := newTestRunner(t, sleepCmd)
+	originalTimeout := stopWaitTimeout
+	stopWaitTimeout = time.Millisecond
+	t.Cleanup(func() { stopWaitTimeout = originalTimeout })
+
+	// Simulate a process whose watcher has not yet reported termination.
+	cmd := sleepCmd("", nil, "")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	r.cmd, r.done, r.activeStrategy = cmd, make(chan struct{}), "general"
+
+	if err := CheckBenchmarkEngine(r, "general"); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckBenchmarkEngine(r, "zapret2/general"); err == nil {
+		t.Fatal("mismatched engine must invalidate the measurement")
+	}
+	if err := r.Stop(); err == nil || !strings.Contains(err.Error(), "PID") {
+		t.Fatalf("expected unconfirmed stop error including the PID, got %v", err)
+	}
+	if !r.IsRunning() || r.GetActiveStrategy() != "general" {
+		t.Fatal("unconfirmed stop lost the old process")
+	}
+	if err := r.Start("general", bin, bin, "disabled", "", ""); err == nil {
+		t.Fatal("started a second process before the old one was confirmed stopped")
+	}
+}

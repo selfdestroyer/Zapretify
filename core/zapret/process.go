@@ -30,6 +30,7 @@ type ProcessRunner struct {
 	cmd            *exec.Cmd
 	done           chan struct{}
 	activeStrategy string
+	stopRequested  bool
 	pidFile        string
 	mu             sync.Mutex
 
@@ -224,6 +225,7 @@ func (p *ProcessRunner) Start(
 	p.cmd = cmd
 	p.done = done
 	p.activeStrategy = strategyID
+	p.stopRequested = false
 	pid := cmd.Process.Pid
 	p.savePID(binDir, pid)
 	p.mu.Unlock()
@@ -235,8 +237,8 @@ func (p *ProcessRunner) Start(
 		errW.Flush()
 
 		p.mu.Lock()
-		unexpected := p.cmd == cmd
-		if unexpected {
+		unexpected := p.cmd == cmd && !p.stopRequested
+		if p.cmd == cmd {
 			p.cmd = nil
 			p.done = nil
 			p.activeStrategy = ""
@@ -250,7 +252,7 @@ func (p *ProcessRunner) Start(
 			if errors.As(waitErr, &ee) {
 				code = ee.ExitCode()
 			}
-			p.emitLog(fmt.Sprintf("[winws] Процесс winws (PID %d) завершил работу (код %d).", pid, code))
+			p.emitLog(fmt.Sprintf("[winws] Процесс %s (PID %d) завершил работу (код %d).", exeName, pid, code))
 		}
 		close(done)
 	}()
@@ -272,7 +274,7 @@ func (p *ProcessRunner) Start(
 	case <-time.After(startupGrace):
 	}
 
-	p.emitLog(fmt.Sprintf("Zapret успешно активен (PID: %d)", pid))
+	p.emitLog(fmt.Sprintf("Zapret успешно активен: %s (PID: %d)", exeName, pid))
 	return nil
 }
 
@@ -328,32 +330,32 @@ func CleanupOrphans(binDir string) {
 // Stop terminates the process started by this runner (and only it) and waits until it is gone.
 func (p *ProcessRunner) Stop() error {
 	p.mu.Lock()
-	cmd := p.cmd
-	done := p.done
-	p.cmd = nil
-	p.done = nil
-	p.activeStrategy = ""
-	p.removePID()
-	p.mu.Unlock()
-
+	cmd, done := p.cmd, p.done
 	if cmd == nil || cmd.Process == nil {
+		p.mu.Unlock()
 		return nil
 	}
+	shouldSignal := !p.stopRequested
+	p.stopRequested = true
+	p.mu.Unlock()
 
-	p.emitLog("Остановка Zapret...")
 	pid := cmd.Process.Pid
-	if runtime.GOOS == "windows" {
-		_ = platform.RunHidden("taskkill", "/PID", fmt.Sprintf("%d", pid), "/F", "/T")
-	}
-	_ = cmd.Process.Kill()
-
-	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(stopWaitTimeout):
-			p.emitLog(fmt.Sprintf("Предупреждение: процесс winws (PID %d) не завершился за %s.", pid, stopWaitTimeout))
+	exeName := filepath.Base(cmd.Path)
+	if shouldSignal {
+		p.emitLog(fmt.Sprintf("Остановка %s (PID %d)...", exeName, pid))
+		if runtime.GOOS == "windows" {
+			_ = platform.RunHidden("taskkill", "/PID", fmt.Sprintf("%d", pid), "/F", "/T")
 		}
+		_ = cmd.Process.Kill()
 	}
-	p.emitLog("Zapret остановлен.")
-	return nil
+
+	select {
+	case <-done:
+		p.emitLog(fmt.Sprintf("%s (PID %d) остановлен.", exeName, pid))
+		return nil
+	case <-time.After(stopWaitTimeout):
+		err := fmt.Errorf("процесс %s (PID %d) не завершился за %s", exeName, pid, stopWaitTimeout)
+		p.emitLog(err.Error())
+		return err
+	}
 }

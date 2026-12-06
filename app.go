@@ -317,9 +317,11 @@ func (a *App) startZapret(strategyID string) error {
 	_ = zapret.EnsureUserLists(a.listsDir)
 	_ = zapret.SetIPSetMode(a.listsDir, cfg.Zapret.IPSetMode)
 
-	// Stop any previously running process runner for this app before starting
+	// Stop the previous process before it can overlap the new engine.
 	if a.runner != nil {
-		_ = a.runner.Stop()
+		if err := a.runner.Stop(); err != nil {
+			return err
+		}
 	}
 
 	if cfg.Zapret.ServiceMode {
@@ -364,10 +366,11 @@ func (a *App) StopZapret() error {
 
 func (a *App) stopZapret() error {
 	logger.Log("[Zapret] Запрос остановки...")
+	var runnerErr error
 	if a.runner != nil {
-		_ = a.runner.Stop()
+		runnerErr = a.runner.Stop()
 	}
-	if err := zapret.StopService(a.binDir); err != nil {
+	if err := errors.Join(runnerErr, zapret.StopService(a.binDir)); err != nil {
 		return err
 	}
 	logger.Log("[Zapret] Остановка завершена.")
@@ -674,7 +677,13 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 	time.Sleep(300 * time.Millisecond)
 
 	// 3. Выполняем проверку доступности целей
+	if err := zapret.CheckBenchmarkEngine(a.runner, strategyID); err != nil {
+		return zapret.BenchmarkResult{}, errors.Join(err, a.runner.Stop())
+	}
 	res := zapret.BenchmarkCurrentStrategy(strategyID, stratName, method, targetGroup)
+	if err := errors.Join(zapret.CheckBenchmarkEngine(a.runner, strategyID), a.runner.Stop()); err != nil {
+		return zapret.BenchmarkResult{}, err
+	}
 
 	// Записываем результат проверки в отдельный текстовый файл в папке программы (перезаписывая его)
 	reportPath := filepath.Join(a.appDir, "test_results.txt")
@@ -686,7 +695,6 @@ func (a *App) RunStrategyBenchmark(strategyID string, method string, targetGroup
 
 	// 4. Завершаем проверяемую стратегию (прежнее состояние Zapret вернётся через defer)
 	logger.Log("[Benchmark] Тест стратегии '%s' завершен (%d/%d доступно).", stratName, res.SuccessCount, res.TotalCount)
-	_ = a.runner.Stop()
 	time.Sleep(200 * time.Millisecond)
 
 	return res, nil
