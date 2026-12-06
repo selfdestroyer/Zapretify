@@ -256,6 +256,54 @@ func (a *App) IsZapretRunning() bool {
 
 var errZapretStrategyRequired = errors.New("сначала подберите или выберите стратегию Zapret")
 
+var errZapretInvalidSelection = errors.New("стратегия недоступна для выбранного ядра")
+
+// ApplyZapretStrategy saves the selection and replaces Zapret only if protection is active.
+func (a *App) ApplyZapretStrategy(strategyID string) error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
+	if a.autoBenchmarkActive || a.isBenchmarkRunning() {
+		return fmt.Errorf("идёт тестирование стратегий — дождитесь его завершения")
+	}
+
+	cfg := a.cfg.Clone()
+	if strategyID == "" || a.registry == nil || !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+		return errZapretInvalidSelection
+	}
+
+	prev := a.snapshotZapretState()
+	previousID := cfg.Zapret.Strategy
+	if previousID != strategyID {
+		if err := a.cfg.Update(func(c *config.Config) { c.Zapret.Strategy = strategyID }); err != nil {
+			return err
+		}
+	}
+	if (!prev.procRunning && !prev.serviceRunning) || prev.strategy == strategyID {
+		return nil
+	}
+
+	if err := a.startZapret(strategyID); err != nil {
+		applyErr := fmt.Errorf("не удалось запустить выбранную стратегию: %w", err)
+		if previousID != strategyID {
+			if err := a.cfg.Update(func(c *config.Config) { c.Zapret.Strategy = previousID }); err != nil {
+				applyErr = errors.Join(applyErr, fmt.Errorf("не удалось вернуть прежний выбор: %w", err))
+			}
+		}
+
+		activeID := prev.strategy
+		if activeID == "" {
+			activeID = previousID
+		}
+		if activeID != "" {
+			if err := a.startZapret(activeID); err != nil {
+				applyErr = errors.Join(applyErr, fmt.Errorf("не удалось восстановить Zapret: %w", err))
+			}
+		}
+		return applyErr
+	}
+	return nil
+}
+
 func (a *App) StartZapret(strategyID string) error {
 	a.engineFilesMu.Lock()
 	defer a.engineFilesMu.Unlock()
