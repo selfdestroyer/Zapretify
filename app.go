@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -155,6 +156,8 @@ func (a *App) GetConfig() *config.Config {
 }
 
 func (a *App) SaveConfig(cfg *config.Config) error {
+	a.engineFilesMu.Lock()
+	defer a.engineFilesMu.Unlock()
 	// Register/unregister autostart only when the user actually changed it. Doing it on every save
 	// would silently undo an autostart created outside of the application (e.g. by the installer).
 	if cfg.App.AutostartApp != a.cfg.Clone().App.AutostartApp {
@@ -164,7 +167,12 @@ func (a *App) SaveConfig(cfg *config.Config) error {
 	}
 	return a.cfg.Update(func(c *config.Config) {
 		c.App = cfg.App
+		profiles, active := c.Zapret.Profiles, c.Zapret.ActiveProfile
+		if c.Zapret.Strategy != cfg.Zapret.Strategy {
+			active = ""
+		}
 		c.Zapret = cfg.Zapret
+		c.Zapret.Profiles, c.Zapret.ActiveProfile = profiles, active
 		c.TGProxy = cfg.TGProxy
 	})
 }
@@ -262,19 +270,37 @@ var errZapretInvalidSelection = errors.New("стратегия недоступ�
 func (a *App) ApplyZapretStrategy(strategyID string) error {
 	a.engineFilesMu.Lock()
 	defer a.engineFilesMu.Unlock()
+	before := a.cfg.Clone().Zapret
+	next := before
+	next.Strategy = strategyID
+	if before.Strategy != strategyID {
+		next.ActiveProfile = ""
+	}
+	return a.applyZapretSelection(before, next)
+}
+
+// applyZapretSelection runs under engineFilesMu so a failed restart can restore the full selection.
+func (a *App) applyZapretSelection(before, next config.ZapretConfig) error {
 	if a.autoBenchmarkActive || a.isBenchmarkRunning() {
 		return fmt.Errorf("идёт тестирование стратегий — дождитесь его завершения")
 	}
 
-	cfg := a.cfg.Clone()
-	if strategyID == "" || a.registry == nil || !a.isStrategyForEngine(strategyID, cfg.Zapret.EngineMode) {
+	strategyID := next.Strategy
+	if strategyID == "" || a.registry == nil || !a.isStrategyForEngine(strategyID, before.EngineMode) {
 		return errZapretInvalidSelection
 	}
 
 	prev := a.snapshotZapretState()
-	previousID := cfg.Zapret.Strategy
-	if previousID != strategyID {
-		if err := a.cfg.Update(func(c *config.Config) { c.Zapret.Strategy = strategyID }); err != nil {
+	save := func(selection config.ZapretConfig) error {
+		return a.cfg.Update(func(c *config.Config) {
+			c.Zapret.Strategy = selection.Strategy
+			c.Zapret.ActiveProfile = selection.ActiveProfile
+			c.Zapret.Profiles = selection.Profiles
+		})
+	}
+	changed := before.Strategy != strategyID || before.ActiveProfile != next.ActiveProfile || !slices.Equal(before.Profiles, next.Profiles)
+	if changed {
+		if err := save(next); err != nil {
 			return err
 		}
 	}
@@ -284,15 +310,15 @@ func (a *App) ApplyZapretStrategy(strategyID string) error {
 
 	if err := a.startZapret(strategyID); err != nil {
 		applyErr := fmt.Errorf("не удалось запустить выбранную стратегию: %w", err)
-		if previousID != strategyID {
-			if err := a.cfg.Update(func(c *config.Config) { c.Zapret.Strategy = previousID }); err != nil {
+		if changed {
+			if err := save(before); err != nil {
 				applyErr = errors.Join(applyErr, fmt.Errorf("не удалось вернуть прежний выбор: %w", err))
 			}
 		}
 
 		activeID := prev.strategy
 		if activeID == "" {
-			activeID = previousID
+			activeID = before.Strategy
 		}
 		if activeID != "" {
 			if err := a.startZapret(activeID); err != nil {

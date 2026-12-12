@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -96,7 +97,17 @@ type AppConfig struct {
 	AutoUpdateAssets bool   `json:"auto_update_assets"`
 }
 
+type StrategyProfile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Note     string `json:"note"`
+	Strategy string `json:"strategy"`
+}
+
 type ZapretConfig struct {
+	Profiles      []StrategyProfile `json:"profiles,omitempty"`
+	ActiveProfile string            `json:"active_profile,omitempty"`
+
 	EngineMode       string `json:"engine_mode"`
 	YouTubeWSMode    string `json:"youtube_ws_mode"`
 	Enabled          bool   `json:"enabled"`
@@ -290,12 +301,18 @@ var (
 
 func Get() *Config {
 	once.Do(func() {
-		instance = DefaultConfig()
-		instance.configPath = filepath.Join(AppDir(), "config.json")
-		_ = instance.Load()
-		instance.App.GithubRepo = DefaultGithubRepo
+		instance, _ = LoadFile(filepath.Join(AppDir(), "config.json"))
 	})
 	return instance
+}
+
+// LoadFile loads settings from path, using defaults for a new file.
+func LoadFile(path string) (*Config, error) {
+	cfg := DefaultConfig()
+	cfg.configPath = path
+	err := cfg.Load()
+	cfg.App.GithubRepo = DefaultGithubRepo
+	return cfg, err
 }
 
 // resetToDefaultsUnlocked replaces all settings with factory defaults, keeping the config path.
@@ -526,6 +543,8 @@ func (c *Config) cloneUnlocked() *Config {
 		TGProxy:    c.TGProxy,
 		configPath: c.configPath,
 	}
+
+	clone.Zapret.Profiles = slices.Clone(c.Zapret.Profiles)
 
 	if c.TGProxy.CFWorkerDomain != nil {
 		clone.TGProxy.CFWorkerDomain = make([]string, len(c.TGProxy.CFWorkerDomain))

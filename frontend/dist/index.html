@@ -126,10 +126,10 @@ button,input,select{font-family:inherit;color:inherit}
 .mac #scr-main .bottom-panel{display:contents}
 .mac #more{margin-top:auto}
 #more{display:none}
-.main-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;position:relative;
+.main-nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:4px;position:relative;
   border:1px solid var(--border);border-radius:14px;background:var(--card)}
-.main-nav button{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;
-  min-width:0;min-height:37px;padding:4px 8px;border:1px solid transparent;border-radius:9px;
+.main-nav button{position:relative;display:flex;align-items:center;justify-content:center;gap:5px;
+  min-width:0;min-height:37px;padding:4px 2px;border:1px solid transparent;border-radius:9px;
   background:transparent;color:var(--text-2);font-size:11.5px;font-weight:650;cursor:pointer;white-space:nowrap;
   transition:background .22s,border-color .22s,color .22s,transform .17s}
 .main-nav button:hover,.main-nav button:focus-visible{color:var(--text);border-color:#8e88fc52;background:#625bf629}
@@ -138,6 +138,40 @@ button,input,select{font-family:inherit;color:inherit}
 .main-nav button:is(:hover,:focus-visible) .ico{color:var(--indigo-text)}
 .main-nav .nbadge{position:absolute;top:3px;right:4px;min-width:7px;height:7px;padding:0}
 @media (max-width:660px){.main-nav button{flex-direction:column;gap:3px;min-height:42px;padding-inline:1px;font-size:10px}}
+.main-nav button[aria-current=page]{color:var(--indigo-text);background:var(--indigo-soft);border-color:var(--indigo-line)}
+#profile-nav{flex:none;padding:0 20px 14px}
+.profile-scroll{flex:1;min-height:0;overflow:auto;padding:6px 20px 12px}
+.profile-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 22px;max-width:570px;margin:auto}
+.profile-card{position:relative;min-width:0;height:104px;border:1px solid var(--border);border-radius:13px;background:var(--card);transition:background .22s,border-color .22s}
+.profile-card:hover,.profile-card[data-active=true]{border-color:var(--indigo-line)}
+.profile-card[data-active=true]{background:var(--indigo-soft)}
+.profile-card[data-opening=true],.profile-add[data-opening=true]{animation:profile-fold .26s var(--ease)}
+.profile-pick,.profile-add{width:100%;height:100%;color:var(--text);font:inherit;cursor:pointer}
+.profile-pick{display:flex;flex-direction:column;justify-content:center;gap:4px;text-align:left;background:none;border:0;border-radius:inherit;padding:12px 30px 12px 12px}
+.profile-pick :is(strong,span){display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-pick strong{font-size:13px}
+.profile-pick span{color:var(--text-2);font-size:11.5px}
+.profile-pick .profile-note{font-size:11px;color:var(--muted)}
+.profile-pick .profile-active{color:var(--indigo-text);font-size:10px;font-weight:650}
+.profile-pick[aria-disabled=true] .profile-strategy{color:var(--amber)}
+.profile-edit.ib{position:absolute;top:6px;right:5px;width:25px;height:25px;padding:5px;color:var(--text-2)}
+.profile-edit .ico{width:14px;height:14px}
+.profile-add{display:grid;place-content:center;justify-items:center;gap:7px;border:1px dashed var(--indigo-line);border-radius:13px;background:var(--indigo-soft);color:var(--indigo-text);font-size:12px;font-weight:650;height:104px}
+.profile-add:hover{border-color:var(--indigo-text)}
+.profile-add .ico{width:20px;height:20px}
+#profile-editor{width:min(360px,calc(100% - 44px));max-height:calc(100% - 24px);margin:auto;box-sizing:border-box;padding:16px;border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--text);box-shadow:0 18px 48px #0007}
+#profile-editor[open]{animation:profile-unfold .3s var(--ease)}
+#profile-editor::backdrop{background:#05060a80;backdrop-filter:blur(4px)}
+#profile-form{display:grid;gap:9px}
+.profile-editor-head,.profile-editor-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.profile-editor-head h2{margin:0;font-size:16px}
+#profile-form label{display:grid;gap:3px;color:var(--text-2);font-size:11.5px}
+#profile-form :is(input,select){width:100%;min-width:0;border:1px solid var(--border);border-radius:8px;padding:7px 9px;background:var(--bg);color:var(--text);font:inherit;font-size:12px}
+#profile-form select{color-scheme:dark}
+#profile-error{margin:0;color:var(--red);font-size:11.5px}
+@keyframes profile-fold{50%{transform:perspective(500px) rotateY(-12deg);opacity:.65}}
+@keyframes profile-unfold{from{transform:perspective(600px) rotateY(18deg) scale(.96);opacity:0}}
+@media(prefers-reduced-motion:reduce){.profile-card[data-opening=true],.profile-add[data-opening=true],#profile-editor[open]{animation:none}}
 .mac .zapret-win-caption,html:not(.mac) .zapret-mac-caption{display:none}
 .hero[data-state=error]{--tone:var(--red);--tone-rgb:222,96,110;--tone-soft:var(--red-soft);--tone-line:var(--red-line)}
 
@@ -690,6 +724,9 @@ select.inp option{background:var(--card)}
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
   <symbol id="i-down2" viewBox="0 0 24 24"><path d="M12 15V3M7 10l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-profiles" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M5.5 16v-.5a3.5 3.5 0 0 1 7 0v.5M15 10h3m-3 4h3"/></symbol>
+  <symbol id="i-profile-edit" viewBox="0 0 24 24"><path d="m15 6 3 3M5 19l4-1L19 8a2 2 0 0 0-3-3L6 15z"/></symbol>
+  <symbol id="i-profile-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c4.33 0 8.07 2.7 9.94 6.65a1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.44 2.49M14.08 14.16a3 3 0 0 1-4.24-4.24M17.48 17.5A10.75 10.75 0 0 1 2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14M2 2l20 20"/></symbol>
@@ -740,8 +777,9 @@ select.inp option{background:var(--card)}
 
       </div>
 
-      <nav class="main-nav" aria-label="Разделы Zapretify">
+      <nav class="main-nav" id="desktop-nav" aria-label="Разделы Zapretify">
         <button id="nav-strategies"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Стратегии</button>
+        <button id="nav-profiles"><svg class="ico" aria-hidden="true"><use href="#i-profiles"/></svg>Профили</button>
         <button id="nav-lists"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>Списки</button>
         <button id="nav-diagnostics"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Диагностика<span id="nav-d-badge" class="nbadge" hidden></span></button>
         <button id="nav-updates"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Обновления<span id="nav-u-badge" class="nbadge" hidden></span></button>
@@ -755,6 +793,31 @@ select.inp option{background:var(--card)}
       </button>
       </div>
     </main>
+  </div>
+
+  <div class="scr pg" id="scr-profiles" aria-hidden="true">
+    <header class="s-top">
+      <button class="ib bk" aria-label="Назад"><svg class="ico g-left"><use href="#i-left"/></svg></button>
+      <h1>Профили</h1>
+    </header>
+    <div class="profile-scroll"><div class="profile-grid" id="profile-grid"></div></div>
+    <div id="profile-nav"></div>
+    <dialog id="profile-editor" aria-labelledby="profile-editor-title">
+      <form id="profile-form">
+        <div class="profile-editor-head">
+          <h2 id="profile-editor-title">Новый профиль</h2>
+          <button type="button" class="ib" id="profile-close" aria-label="Закрыть"><svg class="ico"><use href="#i-x"/></svg></button>
+        </div>
+        <label>Название<input id="profile-name" type="text" maxlength="48" placeholder="Например, Дом" required autofocus></label>
+        <label>Стратегия<select id="profile-strategy" required></select></label>
+        <label>Заметка<input id="profile-note" type="text" maxlength="100" placeholder="Необязательно"></label>
+        <p id="profile-error" role="alert" hidden></p>
+        <div class="profile-editor-actions">
+          <button type="button" class="btn btn-ghost" id="profile-benchmark"><svg class="ico"><use href="#i-search"/></svg>Подобрать стратегию</button>
+          <button class="btn btn-primary" type="submit">Сохранить</button>
+        </div>
+      </form>
+    </dialog>
   </div>
 
   <!-- ===== ЭКРАН АВТОПОДБОРА ===== -->
@@ -1276,7 +1339,7 @@ function renderLast() {
   if (LAST) {
     setText($('#last-t'), ago(Date.now() - new Date(LAST.finished_at).getTime())); setText($('#last-n'), LAST.strategy_name || nm(LAST.strategy_id));
     setText($('#last-s'), LAST.success_count + ' из ' + LAST.total_count + (LAST.avg_latency_ms >= 0 ? ' · ' + Math.round(LAST.avg_latency_ms) + ' мс' : ''));
-    const same = appConfig && appConfig.zapret.strategy === LAST.strategy_id && S.z === 'on'; $('#last-apply').hidden = same; $('#last-using').hidden = !same;
+    const same = !profileSearch && appConfig && appConfig.zapret.strategy === LAST.strategy_id && S.z === 'on'; $('#last-apply').textContent = profileSearch ? 'Выбрать' : 'Применить'; $('#last-apply').hidden = same; $('#last-using').hidden = !same;
   }
   setText($('#act-s-sub'), 'Найти лучшую из ' + STRATS.length + ' или проверить одну');
 }
@@ -1417,9 +1480,9 @@ function failsHTML(res) {
   return bad.length ? 'Не проходят: <b>' + bad.slice(0, 3).join(', ') + '</b>' + (bad.length > 3 ? ' и ещё ' + (bad.length - 3) : '') : 'Все проверенные ресурсы открываются';
 }
 function applyBtn(id, tone, labels) {
-  const same = appConfig && appConfig.zapret.strategy === id && S.z === 'on';
+  const same = !profileSearch && appConfig && appConfig.zapret.strategy === id && S.z === 'on';
   const ap = $('#d-apply'); ap.hidden = false; ap.disabled = same; ap.className = 'btn btn-lg ' + (tone === 'bad' ? 'btn-ghost' : 'btn-primary');
-  ap.innerHTML = ico('i-check') + '<span>' + (same ? 'Уже применена' : labels[tone]) + '</span>';
+  ap.innerHTML = ico('i-check') + '<span>' + (profileSearch ? 'Выбрать для профиля' : same ? 'Уже применена' : labels[tone]) + '</span>';
 }
 function youtubeSummary(youtube) {
   const state = { reachable: 'есть ответ', no_address: 'нет адреса', no_response: 'нет ответа', skipped: '—' };
@@ -1470,7 +1533,7 @@ function renderResult() {
   }
   $('#d-diag').hidden = recommended && tone !== 'bad';
   setText($('#d-cnt'), '· ' + sorted.length); setText($('#l-title'), 'Все результаты · ' + sorted.length);
-  $('#l-rows').innerHTML = sorted.map((s, i) => '<div class="arow hasap' + (i === 0 && recommended ? ' best' : '') + '" title="' + esc(s.id + (s.runs ? ' · Прогонов: ' + s.runs : '')) + '"><span class="rk">' + (i === 0 && recommended ? ico('i-star') : i + 1) + '</span><span class="nmx">' + esc(s.name) + '</span>' + tickHTML(s) + '<span class="sc">' + s.ok + '/' + s.total + '</span><span class="ms' + (s.startFail ? ' fail' : '') + '">' + (s.startFail ? 'ошибка' : s.ok ? s.ms + ' мс' : '—') + '</span>' + (!s.startFail && s.total > 0 && s.ok * 5 >= s.total * 2 ? '<button class="btn btn-ghost btn-sm ap" data-id="' + esc(s.id) + '">Применить</button>' : '') + '</div>').join('');
+  $('#l-rows').innerHTML = sorted.map((s, i) => '<div class="arow hasap' + (i === 0 && recommended ? ' best' : '') + '" title="' + esc(s.id + (s.runs ? ' · Прогонов: ' + s.runs : '')) + '"><span class="rk">' + (i === 0 && recommended ? ico('i-star') : i + 1) + '</span><span class="nmx">' + esc(s.name) + '</span>' + tickHTML(s) + '<span class="sc">' + s.ok + '/' + s.total + '</span><span class="ms' + (s.startFail ? ' fail' : '') + '">' + (s.startFail ? 'ошибка' : s.ok ? s.ms + ' мс' : '—') + '</span>' + (!s.startFail && s.total > 0 && s.ok * 5 >= s.total * 2 ? '<button class="btn btn-ghost btn-sm ap" data-id="' + esc(s.id) + '">' + (profileSearch ? 'Выбрать' : 'Применить') + '</button>' : '') + '</div>').join('');
 }
 const DPIL = { pass: 'DPI Pass', blocked_rst: 'ТСПУ · RST', blocked_timeout: 'ТСПУ · Drop', blocked_redirect: 'Редирект РКН', skipped: '—', error: 'ошибка' };
 function renderOne() {
@@ -1541,7 +1604,7 @@ function syncMode() {
   const lead = $('#idle-lead'), h = one ? 'Быстро проверим <b>одну стратегию</b> по выбранным целям — например, ту, что вы настроили вручную. Это займёт несколько секунд.' : 'Проверим <b>' + STRATS.length + ' ' + plural(STRATS.length, 'стратегию', 'стратегии', 'стратегий') + '</b> на вашем подключении и выберем ту, что лучше всего обходит блокировки. Обычно это занимает 1–2 минуты.';
   if (lead._h !== h) { lead._h = h; lead.innerHTML = h; }
   $('#onepick').hidden = !one; $('#last').hidden = one || !LAST;
-  setText($('#s-start-lbl'), one ? 'Проверить' : 'Начать подбор'); setText($('#s-title'), one ? 'Проверка стратегии' : 'Подбор стратегии');
+  setText($('#s-start-lbl'), one ? 'Проверить' : 'Начать подбор'); setText($('#s-title'), profileSearch ? (one ? 'Проверка для профиля' : 'Подбор для профиля') : (one ? 'Проверка стратегии' : 'Подбор стратегии'));
   $('#leaders').hidden = one; $('#tgrid').hidden = !one; $('#s-stop').hidden = one; $('#r-cnt').hidden = one;
   if (SR.phase !== 'running') setText($('#r-title'), one ? nm(SR.oneId) : 'Пока впереди');
   if (!one && SR.phase !== 'running') setText($('#r-note'), 'лучшие из проверенных');
@@ -1559,11 +1622,17 @@ let applying = false;
 async function applyStrategy(id, btn) {
   if (applying || !appConfig) return;
   if (!STRATS.some(s => s.id === id)) { toast('Стратегия недоступна для выбранного ядра', 'err'); return; }
+  if (profileSearch) {
+    profileDraft.strategy = id;
+    returnFromProfileSearch();
+    return;
+  }
   applying = true;
   const orig = btn ? btn.innerHTML : '';
   if (btn) { btn.innerHTML = '<i class="spin" style="display:block"></i>Применяю…'; btn.style.pointerEvents = 'none'; }
   try {
     await post('/api/zapret/apply-strategy?strategy=' + encodeURIComponent(id));
+    if (appConfig.zapret.strategy !== id) delete appConfig.zapret.active_profile;
     appConfig.zapret.strategy = id;
     if (btn) { btn.classList.add('btn-ok'); btn.innerHTML = ico('i-check') + 'Применено'; }
     await pollStatus();
@@ -1584,12 +1653,21 @@ async function loadLast() { try { LAST = await api('/api/zapret/benchmark-all/la
 const cur = () => $('#app').dataset.scr;
 const ENTER = {};
 function goScreen(name) {
+  const nav = $('#desktop-nav');
+  if (name === 'profiles') $('#profile-nav').append(nav);
+  else if (nav.parentElement.id === 'profile-nav') $('#more').before(nav);
+  if (name === 'profiles') $('#nav-profiles').setAttribute('aria-current', 'page');
+  else $('#nav-profiles').removeAttribute('aria-current');
   $('#app').dataset.scr = name;
   $$('.scr').forEach(s => { const on = s.id === 'scr-' + name; s.classList.toggle('cur', on); s.setAttribute('aria-hidden', !on); s.inert = !on; });
   if (ENTER[name]) ENTER[name]();
 }
-function openSearch() { if (SR.phase === 'idle') { renderLast(); syncParams(); } syncMode(); setPhase(); goScreen('search'); }
-$('#s-back').onclick = () => goScreen('main');
+function showSearch() {
+  renderLast(); syncParams(); syncMode(); setPhase(); goScreen('search');
+  if (SR.phase === 'done') renderResult();
+}
+function openSearch() { profileSearch = false; profileDraft = null; showSearch(); }
+$('#s-back').onclick = () => profileSearch ? returnFromProfileSearch() : goScreen('main');
 $('#s-start').onclick = () => SR.mode === 'one' ? startOne() : startSearch();
 $$('#seg-mode button').forEach(b => b.onclick = () => { if (SR.phase === 'running') return; SR.mode = b.dataset.v; if (SR.phase !== 'idle') SR.phase = 'idle'; syncMode(); setPhase(); });
 $('#one-sel').onchange = e => { SR.oneId = e.target.value; };
@@ -1615,11 +1693,137 @@ $('#more').onclick = () => { renderLast(); sheet(true); }; $('#sheet-x').onclick
 $('#scrim').onclick = () => { if (D) return; sheet(false); };
 $$('.act').forEach(b => b.onclick = () => { sheet(false); const a = b.dataset.act; setTimeout(() => a === 'search' ? openSearch() : a === 'app' ? openDlg('a') : goScreen(a), 180); });
 
+/* ================= профили ================= */
+let profileDraft = null;
+let profileSearch = false;
+let profileBusy = false;
+const profileEditor = $('#profile-editor');
+
+function renderProfiles() {
+  const profiles = appConfig?.zapret.profiles || [];
+  $('#profile-grid').innerHTML = profiles.map(p => {
+    const active = p.id === appConfig.zapret.active_profile;
+    const available = STRATS.some(s => s.id === p.strategy);
+    const strategy = esc(nm(p.strategy));
+    return `<article class="profile-card" data-active="${active}">
+      <button class="profile-pick" data-select="${esc(p.id)}" aria-pressed="${active}" aria-disabled="${!available}">
+        <strong title="${esc(p.name)}">${esc(p.name)}</strong>
+        <span class="profile-strategy" title="${strategy}">${available ? strategy : 'Стратегия недоступна'}</span>
+        ${p.note ? `<span class="profile-note" title="${esc(p.note)}">${esc(p.note)}</span>` : ''}
+        ${active ? '<span class="profile-active">Выбран</span>' : ''}
+      </button>
+      <button class="profile-edit ib" data-edit="${esc(p.id)}" aria-label="Изменить профиль ${esc(p.name)}" title="Изменить профиль">${ico('i-profile-edit')}</button>
+    </article>`;
+  }).join('') + `<button class="profile-add" type="button" data-new>${ico('i-profile-add')}Новый профиль</button>`;
+}
+
+function showProfileEditor(focusStrategy = false) {
+  $('#profile-editor-title').textContent = profileDraft.id ? 'Изменить профиль' : 'Новый профиль';
+  $('#profile-name').value = profileDraft.name;
+  $('#profile-note').value = profileDraft.note;
+  const select = $('#profile-strategy');
+  const available = STRATS.some(s => s.id === profileDraft.strategy);
+  const placeholder = profileDraft.strategy && !available ? 'Сохранённая стратегия недоступна' : 'Выберите стратегию';
+  select.innerHTML = '<option value="">' + placeholder + '</option>' +
+    STRATS.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('');
+  select.value = available ? profileDraft.strategy : '';
+  setProfileError('');
+  profileEditor.showModal();
+  if (focusStrategy) select.focus();
+}
+
+function setProfileError(message) {
+  const el = $('#profile-error');
+  el.textContent = message;
+  el.hidden = !message;
+}
+
+function readProfileDraft() {
+  profileDraft.name = $('#profile-name').value.trim();
+  profileDraft.note = $('#profile-note').value.trim();
+  profileDraft.strategy = $('#profile-strategy').value;
+}
+
+function closeProfileEditor() {
+  profileEditor.close();
+  profileDraft = null;
+}
+
+function returnFromProfileSearch() {
+  profileSearch = false;
+  goScreen('profiles');
+  showProfileEditor(true);
+}
+
+async function changeProfile(action, fields) {
+  const state = await post('/api/zapret/profiles', { action, ...fields });
+  Object.assign(appConfig.zapret, state);
+  renderProfiles();
+  await pollStatus();
+}
+
+ENTER.profiles = renderProfiles;
+$('#profile-grid').onclick = async e => {
+  const button = e.target.closest('button');
+  if (!button || profileBusy || !appConfig) return;
+  if (button.hasAttribute('data-new') || button.dataset.edit) {
+    const saved = appConfig.zapret.profiles?.find(p => p.id === button.dataset.edit);
+    profileDraft = saved ? { ...saved } : { name: '', strategy: '', note: '' };
+    const card = button.closest('.profile-card') || button;
+    card.dataset.opening = 'true';
+    showProfileEditor();
+    setTimeout(() => delete card.dataset.opening, 300);
+    return;
+  }
+  if (!button.dataset.select || button.getAttribute('aria-disabled') === 'true') return;
+  profileBusy = true;
+  try {
+    await changeProfile('select', { id: button.dataset.select });
+    $('#profile-grid .profile-pick[aria-pressed=true]')?.focus({ preventScroll: true });
+    toast('Профиль выбран', 'ok');
+  } catch (e) {
+    toast(e.message, 'err');
+  } finally {
+    profileBusy = false;
+  }
+};
+
+$('#profile-close').onclick = () => { if (!profileBusy) closeProfileEditor(); };
+profileEditor.addEventListener('cancel', e => { e.preventDefault(); if (!profileBusy) closeProfileEditor(); });
+$('#profile-benchmark').onclick = () => {
+  if (profileBusy) return;
+  readProfileDraft();
+  profileSearch = true;
+  profileEditor.close();
+  showSearch();
+};
+$('#profile-form').onsubmit = async e => {
+  e.preventDefault();
+  if (profileBusy) return;
+  readProfileDraft();
+  if (!profileDraft.name) {
+    setProfileError('Укажите название профиля');
+    return;
+  }
+  const submit = e.submitter || $('#profile-form [type=submit]');
+  submit.disabled = profileBusy = true;
+  setProfileError('');
+  try {
+    await changeProfile('save', profileDraft);
+    closeProfileEditor();
+    $('#profile-grid [data-new]').focus({ preventScroll: true });
+    toast('Профиль сохранён', 'ok');
+  } catch (e) {
+    setProfileError(e.message);
+  } finally {
+    submit.disabled = profileBusy = false;
+  }
+};
+
 /* ================= окна настроек ================= */
 async function saveConfig(mut) {
   const next = JSON.parse(JSON.stringify(appConfig)); mut(next);
-  await post('/api/config', next);
-  appConfig = next;
+  appConfig = await post('/api/config', next);
 }
 const portsOk = s => /^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/.test(s) && s.split(',').every(r => { const [x, y] = r.split('-').map(Number); return x >= 1 && x <= 65535 && (y === undefined || (y >= x && y <= 65535)); });
 const SECRET_RE = /^[0-9a-f]{32}$/i;
@@ -1962,7 +2166,7 @@ $('#dlg-reset').onclick = () => {
 };
 
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || $('#profile-editor').open) return;
   if ($('#hlp-ov').classList.contains('open')) { closeHelp(); return; }
   if (D && body.classList.contains('onadv')) { body.classList.remove('onadv'); setText($('#dlg-sub'), dlgSub()); }
   else if (D) closeDlg(true);
@@ -1978,6 +2182,11 @@ function confirm2(btn, fn) {
   btn._c.t = setInterval(() => { n--; if (n <= 0) { clearInterval(btn._c.t); btn._c = null; btn.classList.remove('armed'); btn.innerHTML = html; } else btn.textContent = 'Точно? ' + n; }, 1000);
 }
 function leave() {
+  if (profileSearch) {
+    if (cur() === 'search') returnFromProfileSearch();
+    else showSearch();
+    return;
+  }
   if (cur() === 'lists' && Object.values(LS).some(x => x.draft !== x.saved)) toast('В списках есть несохранённые изменения', 'info', () => saveAllLists(), 'Сохранить');
   goScreen('main');
 }
@@ -2442,6 +2651,7 @@ $('#t-copy').onclick = async e => {
 };
 $('#btn-master').onclick = master;
 $('#nav-strategies').onclick = openSearch;
+$('#nav-profiles').onclick = () => goScreen('profiles');
 $('#nav-lists').onclick = () => goScreen('lists');
 $('#nav-diagnostics').onclick = () => goScreen('diag');
 $('#nav-updates').onclick = () => goScreen('updates');
@@ -2456,6 +2666,7 @@ async function loadStrategies() {
   try { CATALOG = await api('/api/zapret/strategies?catalog=1'); } catch (_) {}
   STRATS = strategiesForEngine(appConfig?.zapret.engine_mode);
   SR.total = STRATS.length; renderLast(); fillOne(); syncMode();
+  if (cur() === 'profiles') renderProfiles();
 }
 async function loadTargets() {
   await Promise.all(Object.keys(TARGETS).map(async g => { try { TARGETS[g] = await api('/api/zapret/targets?group=' + g); } catch (_) {} }));

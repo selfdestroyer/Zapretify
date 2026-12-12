@@ -141,6 +141,7 @@ func isAllowedURL(u *url.URL) bool {
 }
 
 func registerAPIRoutes(mux *http.ServeMux, app *App) {
+	mux.HandleFunc("/api/zapret/profiles", app.handleStrategyProfiles)
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		if !requireGet(w, r) {
 			return
