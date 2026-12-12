@@ -145,7 +145,7 @@ button,input,select{font-family:inherit;color:inherit}
 .profile-card{position:relative;min-width:0;height:104px;border:1px solid var(--border);border-radius:13px;background:var(--card);transition:background .22s,border-color .22s}
 .profile-card:hover,.profile-card[data-active=true]{border-color:var(--indigo-line)}
 .profile-card[data-active=true]{background:var(--indigo-soft)}
-.profile-card[data-opening=true],.profile-add[data-opening=true]{animation:profile-fold .26s var(--ease)}
+.profile-card[data-opening=true],.profile-add[data-opening=true]{animation:profile-fold .34s var(--ease)}
 .profile-pick,.profile-add{width:100%;height:100%;color:var(--text);font:inherit;cursor:pointer}
 .profile-pick{display:flex;flex-direction:column;justify-content:center;gap:4px;text-align:left;background:none;border:0;border-radius:inherit;padding:12px 30px 12px 12px}
 .profile-pick :is(strong,span){display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -160,7 +160,7 @@ button,input,select{font-family:inherit;color:inherit}
 .profile-add:hover{border-color:var(--indigo-text)}
 .profile-add .ico{width:20px;height:20px}
 #profile-editor{width:min(360px,calc(100% - 44px));max-height:calc(100% - 24px);margin:auto;box-sizing:border-box;padding:16px;border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--text);box-shadow:0 18px 48px #0007}
-#profile-editor[open]{animation:profile-unfold .3s var(--ease)}
+#profile-editor[open]{animation:profile-unfold .38s var(--ease)}
 #profile-editor::backdrop{background:#05060a80;backdrop-filter:blur(4px)}
 #profile-form{display:grid;gap:9px}
 .profile-editor-head,.profile-editor-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1765,14 +1765,18 @@ async function changeProfile(action, fields) {
 ENTER.profiles = renderProfiles;
 $('#profile-grid').onclick = async e => {
   const button = e.target.closest('button');
-  if (!button || profileBusy || !appConfig) return;
+  if (!button || profileBusy || profileDraft || !appConfig) return;
   if (button.hasAttribute('data-new') || button.dataset.edit) {
     const saved = appConfig.zapret.profiles?.find(p => p.id === button.dataset.edit);
     profileDraft = saved ? { ...saved } : { name: '', strategy: '', note: '' };
     const card = button.closest('.profile-card') || button;
-    card.dataset.opening = 'true';
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      card.dataset.opening = 'true';
+      card.addEventListener('animationend', () => delete card.dataset.opening, { once: true });
+      await sleep(110);
+    }
+    if (cur() !== 'profiles' || !card.isConnected) { profileDraft = null; return; }
     showProfileEditor();
-    setTimeout(() => delete card.dataset.opening, 300);
     return;
   }
   if (!button.dataset.select || button.getAttribute('aria-disabled') === 'true') return;
